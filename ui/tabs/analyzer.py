@@ -229,7 +229,7 @@ def render_analyzer_tab() -> None:
                 with scol1:
                     search_query = st.text_input(
                         "Choose a film",
-                        placeholder="Search TMDB for any film (e.g. Inception, RRR, Parasite)...",
+                        placeholder="Search TMDB for any film (e.g. Inception, RRR, Parasite)…",
                         label_visibility="collapsed",
                     )
                 with scol2:
@@ -241,7 +241,7 @@ def render_analyzer_tab() -> None:
                     st.session_state["analyzer_last_search"] = active_q
 
                 if active_q:
-                    with st.spinner("Searching TMDB..."):
+                    with st.spinner("Searching TMDB…"):
                         try:
                             raw_results = search_tmdb_movies(active_q, api_key)
                         except Exception:
@@ -403,7 +403,7 @@ def render_analyzer_tab() -> None:
         review_input = st.text_area(
             textarea_label,
             height=165,
-            placeholder="Type or paste any movie review here...",
+            placeholder="Type or paste any movie review here…",
             label_visibility="collapsed",
             key="analyzer_textarea",
         )
@@ -613,7 +613,7 @@ def render_analyzer_tab() -> None:
             model_to_explain = selected_model_id
 
         curr_theme = st.session_state.get("theme_mode", "light")
-        with st.spinner("Explaining..."):
+        with st.spinner("Explaining…"):
             lime_res = get_lime_explanation_cached(
                 review_input,
                 model_name=model_to_explain,
@@ -672,7 +672,7 @@ def render_analyzer_tab() -> None:
 
         # AI Cinematic Context Profile
         context_movie_title = selected_movie.get("title") if selected_movie else None
-        with st.spinner("Analyzing cinematic context & nuance..."):
+        with st.spinner("Analyzing cinematic context & nuance…"):
             context_data = analyze_movie_context_cached(
                 review_input,
                 movie_title=context_movie_title,
@@ -769,7 +769,7 @@ def _record_session_history(
     key = _get_history_key(selected_movie)
     hist = st.session_state["session_history_store"].setdefault(key, [])
 
-    snippet = review_text[:80] + ("..." if len(review_text) > 80 else "")
+    snippet = review_text[:80] + ("…" if len(review_text) > 80 else "")
 
     # Avoid duplicate entry if identical to last review
     if hist and hist[-1].get("snippet") == snippet and hist[-1].get("verdict") == verdict:

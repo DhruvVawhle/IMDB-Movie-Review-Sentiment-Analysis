@@ -19,12 +19,20 @@ from services.tmdb_service import (
     search_tmdb_movies,
 )
 from services.review_storage_service import is_movie_watched
+from services.vidora_service import (
+    build_vidora_anime_url,
+    build_vidora_movie_url,
+    build_vidora_tv_url,
+)
 from ui.components import (
+    get_current_theme_tokens,
     render_context_intelligence_card,
     render_empty_state,
     render_html,
     render_letterboxd_reviews_section,
     render_letterboxd_watched_actions,
+    render_vidora_continue_watching,
+    render_vidora_player,
     render_watched_movies_grid,
     set_active_tab,
 )
@@ -107,7 +115,7 @@ def render_movies_tab() -> None:
         with fcol1:
             search_query = st.text_input(
                 "Search movies",
-                placeholder="Search for a film title (e.g. Inception, Jawan, Parasite)...",
+                placeholder="Search for a film title (e.g. Inception, Jawan, Parasite)…",
                 label_visibility="collapsed",
             )
         with fcol2:
@@ -119,7 +127,7 @@ def render_movies_tab() -> None:
 
     if api_key and active_search:
         try:
-            with st.spinner("Querying TMDB API..."):
+            with st.spinner("Querying TMDB API…"):
                 raw_results = search_tmdb_movies(active_search, api_key)
                 # Normalize and classify origin directly from search items without blocking on N+1 network lookups
                 movies_list = [
@@ -138,7 +146,7 @@ def render_movies_tab() -> None:
     elif api_key:
         # Default browse view: filter by theatrical category and origin region
         try:
-            with st.spinner("Fetching theatrical releases..."):
+            with st.spinner("Fetching theatrical releases…"):
                 cat_filter = st.session_state.get("movies_browse_category") or "In theatres now (latest)"
                 reg_filter = st.session_state.get("movies_browse_region") or "All"
 
@@ -188,8 +196,8 @@ def render_movies_tab() -> None:
             selected_idx = 0
         selected_movie = displayed_movies[selected_idx] if displayed_movies else None
 
-    # Top-level tabs: Browse films vs. Watched diary
-    tab_browse, tab_diary = st.tabs(["Browse featured films", "Watched diary"])
+    # Top-level tabs: Browse films vs. Stream player vs. Watched diary
+    tab_browse, tab_stream, tab_diary = st.tabs(["Browse featured films", "Stream player", "Watched diary"])
 
     with tab_browse:
         # 1. Cinema Spotlight Hero Card (full width, no column mismatch)
@@ -277,13 +285,22 @@ def render_movies_tab() -> None:
                         unsafe_allow_html=True,
                     )
 
-                # Action Button: Review this film
-                if st.button("Review this film in Analyzer ➔", type="primary", key="btn_review_this_film"):
-                    select_movie_and_open_analyzer(selected_movie)
+                # Action Buttons: Review this film & Watch via Vidora
+                act_col1, act_col2 = st.columns([1.2, 1], gap="small")
+                with act_col1:
+                    if st.button("Review in Analyzer", icon=":material/rate_review:", type="primary", key="btn_review_this_film", use_container_width=True):
+                        select_movie_and_open_analyzer(selected_movie)
+                with act_col2:
+                    is_player_open = st.session_state.get("vidora_spotlight_open", False)
+                    watch_label = "Hide player" if is_player_open else "Watch film"
+                    watch_icon = ":material/close:" if is_player_open else ":material/play_arrow:"
+                    if st.button(watch_label, icon=watch_icon, key="btn_toggle_vidora_spotlight", use_container_width=True):
+                        st.session_state["vidora_spotlight_open"] = not is_player_open
+                        st.rerun()
 
                 # Cinematic Context Profile
                 with st.expander("Cinematic context & nuance profile", expanded=False):
-                    with st.spinner("Analyzing film context & reception..."):
+                    with st.spinner("Analyzing film context & reception…"):
                         movie_ctx = analyze_movie_context_cached(
                             selected_movie.get("overview", ""),
                             movie_title=selected_movie.get("title", ""),
@@ -297,6 +314,53 @@ def render_movies_tab() -> None:
                         """,
                         unsafe_allow_html=True,
                     )
+
+            if st.session_state.get("vidora_spotlight_open", False) and selected_movie.get("id"):
+                tokens = get_current_theme_tokens()
+                st.markdown('<div style="margin-top: 1rem;"></div>', unsafe_allow_html=True)
+                with st.expander("Player options", expanded=False):
+                    po_c1, po_c2, po_c3, po_c4 = st.columns(4)
+                    with po_c1:
+                        sp_block_popups = st.checkbox("Block popups", value=True, key="sp_vidora_block_popups", help="Sandboxes the player iframe to block popups, popunders, and redirects")
+                    with po_c2:
+                        sp_autoplay = st.checkbox("Autoplay", value=False, key="sp_vidora_autoplay")
+                    with po_c3:
+                        sp_title = st.checkbox("Show title", value=True, key="sp_vidora_title")
+                    with po_c4:
+                        sp_poster = st.checkbox("Show poster", value=True, key="sp_vidora_poster")
+                    po_s1, po_s2, po_s3 = st.columns([1, 2, 1.2])
+                    with po_s1:
+                        sp_start = st.number_input("Start at (sec)", min_value=0, value=0, step=15, key="sp_vidora_start")
+                    with po_s2:
+                        sp_sub_file = st.text_input("External VTT subtitle URL", value="", placeholder="https://example.com/subtitles.vtt", key="sp_vidora_sub_file")
+                    with po_s3:
+                        sp_sub_label = st.text_input("Subtitle label", value="English", key="sp_vidora_sub_label")
+
+                spotlight_url = build_vidora_movie_url(
+                    selected_movie["id"],
+                    primary_color=tokens["accent"],
+                    secondary_color=tokens["surface_2"],
+                    icon_color=tokens["ink"],
+                    title=sp_title,
+                    poster=sp_poster,
+                    autoplay=sp_autoplay,
+                    start_at=int(sp_start) if sp_start else None,
+                    sub_file=sp_sub_file or None,
+                    sub_label=sp_sub_label if sp_sub_file else None,
+                )
+                render_vidora_player(
+                    spotlight_url,
+                    title=selected_movie.get("title", "Movie Player"),
+                    height=620,
+                    block_popups=sp_block_popups,
+                )
+                st.markdown(
+                    f'<div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; color:var(--muted); margin-top:0.35rem;">'
+                    f'<span>Vidora player · TMDB #{selected_movie["id"]}</span>'
+                    f'<a href="{spotlight_url}" target="_blank" rel="noopener noreferrer" style="color:var(--accent); text-decoration:none; font-weight:600;">Open full player in new tab</a>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
 
             st.markdown('<div style="margin: 1.5rem 0; border-top: 1px solid var(--line);"></div>', unsafe_allow_html=True)
 
@@ -406,9 +470,130 @@ def render_movies_tab() -> None:
                             st.session_state["selected_movie_data"] = movie
                             st.rerun()
                     with btn_c2:
-                        if st.button("Review ➔", key=f"rev_mov_{actual_idx}", use_container_width=True):
+                        if st.button("Review", icon=":material/rate_review:", key=f"rev_mov_{actual_idx}", use_container_width=True):
                             select_movie_and_open_analyzer(movie)
                     st.write("")
+
+    with tab_stream:
+        tokens = get_current_theme_tokens()
+        st.markdown(
+            '<div class="cinesense-section-title" style="margin-top:0; margin-bottom:0.25rem;">Vidora Stream Player</div>'
+            '<p style="font-family:var(--font-body); font-size:0.85rem; color:var(--muted); margin-bottom:1rem;">'
+            'Stream Movies (TMDB ID), TV Shows (TMDB ID + Season/Episode), or Anime (MyAnimeList ID) with customizable player theming, external VTT subtitles, and browser watch progress.'
+            '</p>',
+            unsafe_allow_html=True,
+        )
+
+        default_tmdb = str(selected_movie.get("id")) if selected_movie and selected_movie.get("id") else "786892"
+        media_mode = st.segmented_control(
+            "Media type",
+            options=["Movie", "TV Show", "Anime"],
+            default="Movie",
+            key="vidora_stream_mode",
+            label_visibility="collapsed",
+        ) or "Movie"
+
+        id_c1, id_c2, id_c3, id_c4 = st.columns([1.6, 1, 1, 1], gap="small")
+        if media_mode == "Movie":
+            with id_c1:
+                stream_tmdb_id = st.text_input("TMDB Movie ID", value=default_tmdb, key="vidora_movie_id")
+        elif media_mode == "TV Show":
+            with id_c1:
+                stream_tv_id = st.text_input("TMDB Show ID", value="94997", key="vidora_tv_id")
+            with id_c2:
+                stream_season = st.number_input("Season", min_value=1, value=1, step=1, key="vidora_tv_season")
+            with id_c3:
+                stream_episode = st.number_input("Episode", min_value=1, value=1, step=1, key="vidora_tv_episode")
+        else:
+            with id_c1:
+                stream_mal_id = st.text_input("MyAnimeList ID", value="5", key="vidora_mal_id")
+            with id_c2:
+                stream_anime_ep = st.number_input("Episode", min_value=1, value=1, step=1, key="vidora_anime_ep")
+            with id_c3:
+                stream_sub_dub = st.selectbox("Audio", options=["sub", "dub"], index=0, key="vidora_anime_type")
+            with id_c4:
+                stream_anime_fallback = st.checkbox("Fallback", value=True, key="vidora_anime_fallback", help="Fall back to sub/dub if requested type is unavailable")
+
+        with st.expander("Customize player & subtitles", expanded=False):
+            col_c1, col_c2, col_c3 = st.columns(3)
+            with col_c1:
+                cust_primary = st.color_picker("Primary color", value=tokens["accent"], key="vidora_cust_primary")
+            with col_c2:
+                cust_secondary = st.color_picker("Secondary color", value=tokens["surface_2"], key="vidora_cust_secondary")
+            with col_c3:
+                cust_icon = st.color_picker("Icon color", value=tokens["ink"], key="vidora_cust_icon")
+
+            opt_c1, opt_c2, opt_c3, opt_c4, opt_c5 = st.columns(5)
+            with opt_c1:
+                cust_block_popups = st.checkbox("Block popups", value=True, key="vidora_cust_block_popups", help="Sandboxes the player iframe to block popups, popunders, and redirects")
+            with opt_c2:
+                cust_title = st.checkbox("Show title", value=True, key="vidora_cust_title")
+            with opt_c3:
+                cust_poster = st.checkbox("Show poster", value=True, key="vidora_cust_poster")
+            with opt_c4:
+                cust_autoplay = st.checkbox("Autoplay", value=False, key="vidora_cust_autoplay")
+            with opt_c5:
+                cust_next = st.checkbox("Next episode", value=(media_mode == "TV Show"), key="vidora_cust_next")
+
+            ext_c1, ext_c2, ext_c3, ext_c4 = st.columns([0.9, 1.8, 1.1, 1.8])
+            with ext_c1:
+                cust_start = st.number_input("Start at (s)", min_value=0, value=0, step=15, key="vidora_cust_start")
+            with ext_c2:
+                cust_sub_file = st.text_input("External VTT URL", value="", placeholder="https://example.com/subtitles.vtt", key="vidora_cust_sub_file")
+            with ext_c3:
+                cust_sub_label = st.text_input("Subtitle label", value="English", key="vidora_cust_sub_label")
+            with ext_c4:
+                cust_fallback_url = st.text_input("Fallback redirect URL", value="", placeholder="https://example.com/fallback", key="vidora_cust_fallback_url")
+
+        common_kwargs = {
+            "primary_color": cust_primary,
+            "secondary_color": cust_secondary,
+            "icon_color": cust_icon,
+            "title": cust_title,
+            "poster": cust_poster,
+            "autoplay": cust_autoplay,
+            "next_button": cust_next if media_mode == "TV Show" else None,
+            "start_at": int(cust_start) if cust_start else None,
+            "sub_file": cust_sub_file or None,
+            "sub_label": cust_sub_label if cust_sub_file else None,
+            "fallback_url": cust_fallback_url or None,
+        }
+
+        try:
+            if media_mode == "Movie":
+                stream_url = build_vidora_movie_url(stream_tmdb_id, **common_kwargs)
+                player_title = selected_movie.get("title", f"TMDB #{stream_tmdb_id}") if selected_movie and str(selected_movie.get("id")) == stream_tmdb_id.strip() else f"TMDB Movie #{stream_tmdb_id}"
+            elif media_mode == "TV Show":
+                stream_url = build_vidora_tv_url(stream_tv_id, int(stream_season), int(stream_episode), **common_kwargs)
+                player_title = f"TMDB Show #{stream_tv_id} S{int(stream_season)}E{int(stream_episode)}"
+            else:
+                stream_url = build_vidora_anime_url(
+                    stream_mal_id,
+                    int(stream_anime_ep),
+                    stream_sub_dub,
+                    fallback=stream_anime_fallback,
+                    **common_kwargs,
+                )
+                player_title = f"MAL #{stream_mal_id} Ep {int(stream_anime_ep)} ({stream_sub_dub})"
+
+            render_vidora_player(
+                stream_url,
+                title=player_title,
+                height=620,
+                block_popups=cust_block_popups,
+            )
+            st.markdown(
+                f'<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.65rem; '
+                f'margin:0.5rem 0 1.25rem 0; padding:0.55rem 0.85rem; background:var(--surface); border:1px solid var(--line); border-radius:6px;">'
+                f'<code style="font-family:var(--font-mono); font-size:0.74rem; color:var(--muted); background:transparent; padding:0; word-break:break-all;">{stream_url}</code>'
+                f'<a href="{stream_url}" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem; font-weight:600; color:var(--accent); text-decoration:none; white-space:nowrap;">Open full player</a>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        except ValueError as exc:
+            st.warning(str(exc))
+
+        render_vidora_continue_watching()
 
     with tab_diary:
         render_watched_movies_grid()

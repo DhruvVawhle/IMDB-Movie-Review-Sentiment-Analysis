@@ -105,10 +105,16 @@ def inject_css() -> None:
 
     /* Global Typography & Canvas */
     html, body {{
+        color-scheme: {theme_mode};
         overflow-x: clip !important;
         font-family: var(--font-body);
         color: var(--ink);
         background-color: var(--bg);
+        touch-action: manipulation;
+    }}
+
+    .cinesense-score-pill, .cinesense-kpi-value, [data-testid="stMetricValue"] {{
+        font-variant-numeric: tabular-nums;
     }}
 
     [data-testid="stAppViewContainer"] {{

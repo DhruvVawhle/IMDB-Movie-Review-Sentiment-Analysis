@@ -30,7 +30,7 @@ def render_dataset_tab() -> None:
     with f_search:
         search_query = st.text_input(
             "Search text",
-            placeholder="Search keyword (e.g. Nolan, masterpiece, boring)...",
+            placeholder="Search keyword (e.g. Nolan, masterpiece, boring)…",
             label_visibility="collapsed",
         )
     with f_sent:

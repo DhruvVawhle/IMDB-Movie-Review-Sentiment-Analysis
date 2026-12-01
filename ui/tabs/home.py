@@ -356,7 +356,7 @@ def render_home_tab() -> None:
     # Section 1 Data: In theatres now
     now_playing_movies: List[Dict[str, Any]] = []
     error_now_playing = False
-    with st.spinner("Fetching current theatrical releases..."):
+    with st.spinner("Fetching current theatrical releases…"):
         try:
             now_playing_movies = get_movies_by_category_and_region("now_playing", "All")
         except Exception:
@@ -371,7 +371,7 @@ def render_home_tab() -> None:
     # Section 2 Data: Coming soon
     upcoming_movies: List[Dict[str, Any]] = []
     error_upcoming = False
-    with st.spinner("Fetching upcoming releases..."):
+    with st.spinner("Fetching upcoming releases…"):
         try:
             upcoming_movies = get_movies_by_category_and_region("upcoming", "All")
         except Exception:

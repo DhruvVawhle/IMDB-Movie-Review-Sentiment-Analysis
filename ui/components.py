@@ -1177,7 +1177,7 @@ def render_letterboxd_reviews_section(
 
             review_body = st.text_area(
                 "Your Review",
-                placeholder=f"Write your Letterboxd-style thoughts on {m_title}...",
+                placeholder=f"Write your Letterboxd-style thoughts on {m_title}…",
                 height=120,
                 key=f"compose_body_{m_id}",
             )
@@ -1188,7 +1188,7 @@ def render_letterboxd_reviews_section(
                     if not review_body.strip():
                         st.warning("Please enter review text before publishing.")
                     else:
-                        with st.spinner("Analyzing sentiment and saving review..."):
+                        with st.spinner("Analyzing sentiment and saving review…"):
                             pred = predict_sentiment(review_body.strip(), model_key=eval_model_key)
                             sentiment_label = pred.get("label", "POSITIVE")
                             conf_pct = pred.get("confidence_percentage", 90.0)
@@ -1501,6 +1501,475 @@ def render_watched_movies_grid() -> None:
                         unmark_movie_as_watched(m.get("movie_id"), title)
                         st.rerun()
                 st.write("")
+
+
+def render_vidora_player(
+    embed_url: str,
+    title: str = "",
+    height: int = 600,
+    block_popups: bool = True,
+) -> None:
+    """
+    Render an embedded Vidora streaming iframe with Criterion-inspired screening room framing,
+    optional strict sandbox popup/redirect blocking, and postMessage listeners for
+    MEDIA_DATA persistence and PLAYER_EVENT live telemetry.
+    """
+    tokens = get_current_theme_tokens()
+    safe_url = html.escape(embed_url, quote=True)
+    safe_title = html.escape(title or "Screening Room", quote=True)
+    sandbox_attr = (
+        'sandbox="allow-scripts allow-same-origin"'
+        if block_popups
+        else ""
+    )
+    topbar_badge = "Popups & redirects blocked" if block_popups else "Unsandboxed"
+
+    player_html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8" />
+    <style>
+        * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+        html, body {{
+            color-scheme: dark;
+            height: 100%;
+            overflow: hidden;
+            background: transparent;
+            font-family: 'Albert Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            color: {tokens['ink']};
+            touch-action: manipulation;
+        }}
+        .vidora-shell {{
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: {tokens['surface']};
+            border: 1px solid {tokens['line']};
+            border-radius: 8px;
+            overflow: hidden;
+        }}
+        .vidora-topbar {{
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.55rem 0.9rem;
+            background: {tokens['surface']};
+            border-bottom: 1px solid {tokens['line']};
+        }}
+        .vidora-topbar-title {{
+            flex: 1;
+            min-width: 0;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: {tokens['ink']};
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }}
+        .vidora-topbar-actions {{
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-shrink: 0;
+        }}
+        .vidora-topbar-meta {{
+            font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+            font-size: 0.68rem;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: {tokens['muted']};
+            flex-shrink: 0;
+        }}
+        .vidora-btn {{
+            background: {tokens['surface_2']};
+            border: 1px solid {tokens['line']};
+            color: {tokens['ink']};
+            font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+            font-size: 0.68rem;
+            padding: 0.22rem 0.55rem;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: border-color 150ms ease, color 150ms ease;
+        }}
+        .vidora-btn:hover {{
+            border-color: {tokens['accent']};
+            color: {tokens['accent']};
+        }}
+        .vidora-btn:focus-visible {{
+            outline: 2px solid {tokens['accent']};
+            outline-offset: 2px;
+        }}
+        .vidora-frame-wrap {{
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            background: #000000;
+        }}
+        .vidora-frame-wrap iframe {{
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            border: 0;
+        }}
+        .vidora-telemetry {{
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.5rem 0.9rem;
+            border-top: 1px solid {tokens['line']};
+            background: {tokens['surface_2']};
+            font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+            font-size: 0.73rem;
+            font-variant-numeric: tabular-nums;
+            color: {tokens['muted']};
+        }}
+        .vidora-status-group {{
+            display: inline-flex;
+            align-items: center;
+            gap: 0.75rem;
+        }}
+        .vidora-status-pill {{
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            color: {tokens['ink']};
+            font-weight: 600;
+            letter-spacing: 0.04em;
+        }}
+        .vidora-dot {{
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: {tokens['accent']};
+            display: inline-block;
+            transition: background-color 150ms ease;
+        }}
+        .vidora-saved {{
+            font-size: 0.68rem;
+            color: {tokens['pos']};
+            opacity: 0;
+            transition: opacity 200ms ease;
+        }}
+        @media (prefers-reduced-motion: reduce) {{
+            .vidora-dot, .vidora-saved {{ transition: none; }}
+        }}
+    </style>
+    </head>
+    <body>
+        <div class="vidora-shell" id="vidora-shell">
+            <div class="vidora-topbar">
+                <span class="vidora-topbar-title">{safe_title}</span>
+                <div class="vidora-topbar-actions">
+                    <span class="vidora-topbar-meta">{topbar_badge}</span>
+                    <button type="button" class="vidora-btn" id="vidora-reload-btn" title="Reload stream if an ad hijacks the frame">Reload</button>
+                    <button type="button" class="vidora-btn" id="vidora-fs-btn" title="Toggle fullscreen safely without player ad overlays">Fullscreen</button>
+                </div>
+            </div>
+            <div class="vidora-frame-wrap">
+                <iframe
+                    id="vidora-iframe"
+                    src="{safe_url}"
+                    title="{safe_title}"
+                    frameborder="0"
+                    allowfullscreen
+                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                    referrerpolicy="origin"
+                    {sandbox_attr}
+                ></iframe>
+            </div>
+            <div class="vidora-telemetry" aria-live="polite">
+                <span class="vidora-status-group">
+                    <span class="vidora-status-pill">
+                        <span class="vidora-dot" id="vidora-dot" aria-hidden="true"></span>
+                        <span id="vidora-event-label">READY</span>
+                    </span>
+                    <span class="vidora-saved" id="vidora-saved-badge">Progress saved</span>
+                </span>
+                <span id="vidora-time-label">0:00</span>
+            </div>
+        </div>
+        <script>
+            function formatTime(sec) {{
+                if (!isFinite(sec) || sec < 0) return '0:00';
+                const total = Math.floor(sec);
+                const h = Math.floor(total / 3600);
+                const m = Math.floor((total % 3600) / 60);
+                const s = total % 60;
+                const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+                const ss = String(s).padStart(2, '0');
+                return h > 0 ? `${{h}}:${{mm}}:${{ss}}` : `${{mm}}:${{ss}}`;
+            }}
+
+            document.getElementById('vidora-reload-btn')?.addEventListener('click', () => {{
+                const frame = document.getElementById('vidora-iframe');
+                if (frame) frame.src = "{safe_url}";
+            }});
+
+            document.getElementById('vidora-fs-btn')?.addEventListener('click', () => {{
+                const shell = document.getElementById('vidora-shell');
+                if (!shell) return;
+                if (document.fullscreenElement) {{
+                    document.exitFullscreen().catch(() => {{}});
+                }} else if (shell.requestFullscreen) {{
+                    shell.requestFullscreen().catch(() => {{}});
+                }}
+            }});
+
+            window.addEventListener('message', (event) => {{
+                if (event.origin !== 'https://vidora.ac') return;
+                if (event.data?.type === 'MEDIA_DATA') {{
+                    try {{
+                        const mediaData = event.data.data;
+                        localStorage.setItem('vidoraProgress', JSON.stringify(mediaData));
+                        const savedEl = document.getElementById('vidora-saved-badge');
+                        if (savedEl) {{
+                            savedEl.style.opacity = '1';
+                        }}
+                    }} catch (err) {{}}
+                }}
+                if (event.data?.type === 'PLAYER_EVENT') {{
+                    const payload = event.data.data || {{}};
+                    const eventType = String(payload.event || 'event').toUpperCase();
+                    const currentTime = Number(payload.currentTime || 0);
+                    const duration = Number(payload.duration || 0);
+                    const labelEl = document.getElementById('vidora-event-label');
+                    const timeEl = document.getElementById('vidora-time-label');
+                    const dotEl = document.getElementById('vidora-dot');
+                    if (labelEl) labelEl.textContent = eventType;
+                    if (timeEl) {{
+                        if (duration > 0) {{
+                            const pct = Math.min(100, Math.round((currentTime / duration) * 100));
+                            timeEl.textContent = `${{formatTime(currentTime)}} / ${{formatTime(duration)}} (${{pct}}%)`;
+                        }} else {{
+                            timeEl.textContent = `${{formatTime(currentTime)}}`;
+                        }}
+                    }}
+                    if (dotEl) {{
+                        dotEl.style.background = eventType === 'PLAY' || eventType === 'TIMEUPDATE'
+                            ? '{tokens['pos']}'
+                            : '{tokens['accent']}';
+                    }}
+                }}
+            }});
+        </script>
+    </body>
+    </html>
+    """
+    st_components.html(player_html, height=height, scrolling=False)
+
+
+def render_vidora_continue_watching(height: int = 210) -> None:
+    """
+    Render a browser-persisted 'Continue Watching' list backed by localStorage['vidoraProgress'].
+    """
+    tokens = get_current_theme_tokens()
+    accent_hex = tokens["accent"].lstrip("#")
+    sec_hex = tokens["surface_2"].lstrip("#")
+    icon_hex = tokens["ink"].lstrip("#")
+
+    cw_html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8" />
+    <style>
+        * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+        body {{
+            background: transparent;
+            font-family: 'Albert Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            color: {tokens['ink']};
+        }}
+        .cw-container {{
+            background: {tokens['surface']};
+            border: 1px solid {tokens['line']};
+            border-radius: 8px;
+            padding: 0.9rem 1rem;
+        }}
+        .cw-header {{
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 0.75rem;
+            margin-bottom: 0.75rem;
+        }}
+        .cw-heading-group {{
+            display: flex;
+            align-items: baseline;
+            gap: 0.65rem;
+            flex-wrap: wrap;
+        }}
+        .cw-title {{
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: {tokens['ink']};
+        }}
+        .cw-subtitle {{
+            font-size: 0.78rem;
+            color: {tokens['muted']};
+        }}
+        .cw-clear {{
+            background: transparent;
+            border: 1px solid {tokens['line']};
+            color: {tokens['muted']};
+            font-size: 0.72rem;
+            padding: 0.25rem 0.6rem;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: border-color 150ms ease, color 150ms ease;
+        }}
+        .cw-clear:hover {{
+            border-color: {tokens['accent']};
+            color: {tokens['ink']};
+        }}
+        .cw-clear:focus-visible, .cw-resume:focus-visible {{
+            outline: 2px solid {tokens['accent']};
+            outline-offset: 2px;
+        }}
+        .cw-empty {{
+            font-size: 0.84rem;
+            color: {tokens['muted']};
+            padding: 0.4rem 0;
+            line-height: 1.5;
+        }}
+        .cw-list {{
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 0.7rem;
+        }}
+        .cw-item {{
+            background: {tokens['surface_2']};
+            border: 1px solid {tokens['line']};
+            border-radius: 6px;
+            padding: 0.7rem 0.8rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }}
+        .cw-item-title {{
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: {tokens['ink']};
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }}
+        .cw-item-meta {{
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 0.71rem;
+            color: {tokens['muted']};
+            display: flex;
+            justify-content: space-between;
+        }}
+        .cw-bar-bg {{
+            width: 100%;
+            height: 3px;
+            background: {tokens['line']};
+            border-radius: 2px;
+            overflow: hidden;
+        }}
+        .cw-bar-fill {{
+            height: 100%;
+            background: {tokens['accent']};
+        }}
+        .cw-resume {{
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: {tokens['accent']};
+            text-decoration: none;
+            margin-top: 0.15rem;
+            width: fit-content;
+        }}
+        .cw-resume:hover {{
+            text-decoration: underline;
+        }}
+        @media (prefers-reduced-motion: reduce) {{
+            .cw-clear {{ transition: none; }}
+        }}
+    </style>
+    </head>
+    <body>
+        <div class="cw-container">
+            <div class="cw-header">
+                <div class="cw-heading-group">
+                    <span class="cw-title">Continue Watching</span>
+                    <span class="cw-subtitle">Resumes from your last saved timestamp</span>
+                </div>
+                <button class="cw-clear" id="cw-clear-btn" type="button">Clear history</button>
+            </div>
+            <div id="cw-root"></div>
+        </div>
+        <script>
+            function renderContinueWatching() {{
+                const root = document.getElementById('cw-root');
+                let raw = null;
+                try {{
+                    raw = localStorage.getItem('vidoraProgress');
+                }} catch (e) {{}}
+                if (!raw) {{
+                    root.innerHTML = '<div class="cw-empty">No screening history yet. Start playing any film, series, or anime above to resume where you left off.</div>';
+                    return;
+                }}
+                let parsed = {{}};
+                try {{
+                    parsed = JSON.parse(raw) || {{}};
+                }} catch (e) {{
+                    parsed = {{}};
+                }}
+                const entries = Object.values(parsed).sort((a, b) => (b.last_updated || 0) - (a.last_updated || 0));
+                if (!entries.length) {{
+                    root.innerHTML = '<div class="cw-empty">No screening history yet. Start playing any film, series, or anime above to resume where you left off.</div>';
+                    return;
+                }}
+                const list = document.createElement('div');
+                list.className = 'cw-list';
+                entries.slice(0, 6).forEach((item) => {{
+                    const watched = Number(item?.progress?.watched || 0);
+                    const duration = Number(item?.progress?.duration || 0);
+                    const pct = duration > 0 ? Math.min(100, Math.round((watched / duration) * 100)) : 0;
+                    const startSec = Math.max(0, Math.floor(watched));
+                    const isTv = item.type === 'tv';
+                    const epTag = isTv ? `S${{item.last_season_watched || 1}} · E${{item.last_episode_watched || 1}}` : 'FILM';
+                    const baseHref = isTv
+                        ? `https://vidora.ac/tv/${{item.id}}/${{item.last_season_watched || 1}}/${{item.last_episode_watched || 1}}`
+                        : `https://vidora.ac/movie/${{item.id}}`;
+                    const resumeHref = `${{baseHref}}?primaryColor={accent_hex}&secondaryColor={sec_hex}&iconColor={icon_hex}&startAt=${{startSec}}`;
+
+                    const card = document.createElement('div');
+                    card.className = 'cw-item';
+                    card.innerHTML = `
+                        <div class="cw-item-title"></div>
+                        <div class="cw-item-meta"><span>${{epTag}}</span><span>${{pct}}%</span></div>
+                        <div class="cw-bar-bg"><div class="cw-bar-fill" style="width:${{pct}}%"></div></div>
+                        <a class="cw-resume" href="${{resumeHref}}" target="_blank" rel="noopener noreferrer">Resume at ${{Math.floor(startSec / 60)}}m ${{startSec % 60}}s</a>
+                    `;
+                    card.querySelector('.cw-item-title').textContent = item.title || `TMDB #${{item.id}}`;
+                    list.appendChild(card);
+                }});
+                root.innerHTML = '';
+                root.appendChild(list);
+            }}
+
+            document.getElementById('cw-clear-btn').addEventListener('click', () => {{
+                try {{ localStorage.removeItem('vidoraProgress'); }} catch (e) {{}}
+                renderContinueWatching();
+            }});
+            renderContinueWatching();
+        </script>
+    </body>
+    </html>
+    """
+    st_components.html(cw_html, height=height, scrolling=True)
+
 
 
 

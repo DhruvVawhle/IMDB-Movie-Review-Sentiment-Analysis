@@ -259,7 +259,7 @@ def render_benchmarks_tab() -> None:
     with filter_c3:
         search_kw = st.text_input(
             "Search reviews",
-            placeholder="Search keyword (e.g. twist, boring, acting)...",
+            placeholder="Search keyword (e.g. twist, boring, acting)…",
             key="err_filter_search",
         )
 
@@ -350,7 +350,7 @@ def render_benchmarks_tab() -> None:
     for idx, row in page_subset.iterrows():
         review_id = row["review_id"]
         full_text = str(row["text"])
-        short_text = full_text[:200] + ("..." if len(full_text) > 200 else "")
+        short_text = full_text[:200] + ("…" if len(full_text) > 200 else "")
         true_label = "POSITIVE" if row["label"] == 1 else "NEGATIVE"
         true_badge_class = "badge-pos" if row["label"] == 1 else "badge-neg"
 
