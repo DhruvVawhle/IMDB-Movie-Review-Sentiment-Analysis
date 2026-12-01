@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-> **Live Application:** [https://cinesense-review.streamlit.app](https://cinesense-review.streamlit.app/)
+> **Live Application:** [https://cinevault-movies.streamlit.app](https://cinevault-movies.streamlit.app/)
 
 ---
 
