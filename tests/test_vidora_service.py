@@ -65,6 +65,14 @@ class TestVidoraService(unittest.TestCase):
             build_vidora_tv_url("94997", "", 1)
         with self.assertRaises(ValueError):
             build_vidora_anime_url(5, 1, "raw")
+        with self.assertRaises(ValueError):
+            build_vidora_movie_url("../admin?x=1")
+        with self.assertRaises(ValueError):
+            build_vidora_movie_url(786892, fallback_url="javascript:alert(1)")
+        with self.assertRaises(ValueError):
+            build_vidora_movie_url(786892, sub_file="data:text/html,<script>")
+        with self.assertRaises(ValueError):
+            build_vidora_movie_url(786892, primary_color="red;onclick=alert(1)")
 
 
 if __name__ == "__main__":

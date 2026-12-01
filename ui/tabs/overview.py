@@ -8,6 +8,7 @@ import streamlit as st
 from services.data_service import get_dataset_statistics, load_imdb_dataset
 from services.evaluation_service import get_formatted_comparison_dataframe
 from ui.components import (
+    PLOTLY_RESPONSIVE_CONFIG,
     plot_length_histogram,
     plot_split_class_bar,
     render_kpi_strip,
@@ -25,10 +26,9 @@ def render_overview_tab() -> None:
         unsafe_allow_html=True,
     )
 
-    # Single Call-to-Action button
-    col_cta, _ = st.columns([1.5, 4])
-    with col_cta:
-        if st.button("Analyze a review", type="primary", use_container_width=True):
+    # Single Call-to-Action button (natural compact width, no empty spacer column)
+    with st.container(horizontal=True):
+        if st.button("Analyze a review", type="primary", width="content"):
             set_active_tab("Analyzer")
             st.rerun()
 
@@ -53,7 +53,7 @@ def render_overview_tab() -> None:
         unsafe_allow_html=True,
     )
     fig_split = plot_split_class_bar(stats.get("positive_count", 25000), stats.get("negative_count", 25000))
-    st.plotly_chart(fig_split, use_container_width=True)
+    st.plotly_chart(fig_split, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
 
     # 4. Review length distribution histogram
     st.markdown('<div class="cinesense-section-title">Review length distribution</div>', unsafe_allow_html=True)
@@ -64,7 +64,7 @@ def render_overview_tab() -> None:
     df_sample, _ = load_imdb_dataset(limit=5000)
     if df_sample is not None:
         fig_hist = plot_length_histogram(df_sample)
-        st.plotly_chart(fig_hist, use_container_width=True)
+        st.plotly_chart(fig_hist, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
 
     # 5. Model results table
     st.markdown('<div class="cinesense-section-title">Model benchmark results</div>', unsafe_allow_html=True)
@@ -76,7 +76,7 @@ def render_overview_tab() -> None:
     if comp_df is not None:
         st.dataframe(
             comp_df[["Model", "Accuracy (%)", "Precision (%)", "Recall (%)", "F1-Score (%)", "ROC-AUC", "Feature Extraction"]],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
     else:

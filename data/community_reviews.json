@@ -1,5 +1,26 @@
 [
   {
+    "id": "rev_20261202002027_702327",
+    "movie_id": 280,
+    "movie_title": "Terminator 2: Judgment Day",
+    "movie_year": "1991",
+    "movie_poster": "https://image.tmdb.org/t/p/w500/jFTVD4XoWQTcg7wdyJKa8PEds5q.jpg",
+    "author_name": "Film Critic",
+    "author_handle": "@filmcritic",
+    "avatar_color": "#1B4D3E",
+    "avatar_fg": "#50FA7B",
+    "rating": 4.5,
+    "is_liked": true,
+    "contains_spoilers": false,
+    "review_text": "Best James Cameron move",
+    "sentiment_label": "POSITIVE",
+    "sentiment_confidence": 74.7,
+    "model_used": "Logistic Regression (TF-IDF)",
+    "created_at": "2026-12-02T00:20:27.593221",
+    "formatted_date": "02 Dec 2026",
+    "likes_count": 0
+  },
+  {
     "id": "rev_seed_dune2_01",
     "movie_id": 693134,
     "movie_title": "Dune: Part Two",

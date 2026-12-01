@@ -1,18 +1,27 @@
 """
 Contextual NLP and LLM Intelligence Service for CineSense.
-Connects to OpenRouter API to provide deep cinematic context, aspect-level
-sentiment, nuance, and tone analysis for movie reviews, backed by a robust
-deterministic local NLP heuristic engine if the API fails or is unavailable.
+Connects to Groq (primary) and OpenRouter (secondary) APIs to provide deep cinematic
+context, aspect-level sentiment, nuance, and tone analysis for movie reviews, backed by
+a deterministic local NLP heuristic engine if APIs are unavailable.
 """
 
 import json
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional, Tuple
 import requests
 import streamlit as st
 
-# Prioritized free/fast OpenRouter models
+# Prioritized fast Groq models
+GROQ_CANDIDATE_MODELS = [
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-120b",
+]
+GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+# Prioritized free/fast OpenRouter models (secondary fallback)
 OPENROUTER_CANDIDATE_MODELS = [
     "liquid/lfm-2.5-2.6b:free",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
@@ -61,31 +70,29 @@ NEGATIVE_CINEMA_WORDS = {
 }
 
 
-def get_openrouter_api_key() -> Optional[str]:
-    """Retrieve the OpenRouter API key from st.secrets, environment, or .env."""
-    # 1. Try Streamlit secrets
+def _get_secret_or_env(key_name: str) -> Optional[str]:
+    """Retrieve an API key from st.secrets, os.environ, or local .env file."""
     try:
-        if hasattr(st, "secrets") and "OPENROUTER_API_KEY" in st.secrets:
-            key = str(st.secrets["OPENROUTER_API_KEY"]).strip()
+        if hasattr(st, "secrets") and key_name in st.secrets:
+            key = str(st.secrets[key_name]).strip()
             if key and not key.startswith("your_"):
                 return key
     except Exception:
         pass
 
-    # 2. Try os.environ
-    env_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if env_key:
+    env_key = os.environ.get(key_name, "").strip()
+    if env_key and not env_key.startswith("your_"):
         return env_key
 
-    # 3. Try reading directly from .env file
     env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
     if os.path.exists(env_path):
         try:
+            prefix = f"{key_name}="
             with open(env_path, "r", encoding="utf-8") as f:
                 for line in f:
-                    if line.strip().startswith("OPENROUTER_API_KEY="):
+                    if line.strip().startswith(prefix):
                         val = line.strip().split("=", 1)[1].strip().strip('"').strip("'")
-                        if val:
+                        if val and not val.startswith("your_"):
                             return val
         except Exception:
             pass
@@ -93,14 +100,42 @@ def get_openrouter_api_key() -> Optional[str]:
     return None
 
 
-@st.cache_data(show_spinner=False, ttl=3600)
+def get_groq_api_key() -> Optional[str]:
+    """Retrieve the Groq API key from st.secrets, environment, or .env."""
+    return _get_secret_or_env("GROQ_API_KEY")
+
+
+def get_openrouter_api_key() -> Optional[str]:
+    """Retrieve the OpenRouter API key from st.secrets, environment, or .env."""
+    return _get_secret_or_env("OPENROUTER_API_KEY")
+
+
+_LIVE_LLM_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
+_LIVE_LLM_CACHE_TTL = 3600.0
+
+
 def analyze_movie_context_cached(
     review_text: str,
     movie_title: Optional[str] = None,
     force_fallback: bool = False,
 ) -> Dict[str, Any]:
-    """Cached wrapper around contextual NLP analysis to prevent redundant API queries."""
-    return analyze_movie_context(review_text, movie_title=movie_title, force_fallback=force_fallback)
+    """
+    Cache only successful live LLM responses (1h TTL) so transient rate limits or
+    newly added API keys recover immediately instead of pinning fallback outputs.
+    """
+    if force_fallback:
+        return analyze_movie_context(review_text, movie_title=movie_title, force_fallback=True)
+
+    cache_key = (review_text or "", movie_title or "")
+    now = time.time()
+    cached = _LIVE_LLM_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _LIVE_LLM_CACHE_TTL:
+        return cached[1]
+
+    result = analyze_movie_context(review_text, movie_title=movie_title, force_fallback=False)
+    if not result.get("is_fallback", True):
+        _LIVE_LLM_CACHE[cache_key] = (now, result)
+    return result
 
 
 def analyze_movie_context(
@@ -110,8 +145,8 @@ def analyze_movie_context(
 ) -> Dict[str, Any]:
     """
     Main entry point for contextual NLP analysis.
-    Attempts live LLM reasoning via OpenRouter API with multi-model failover;
-    gracefully drops to a deterministic local NLP heuristic engine if the API fails.
+    Prioritizes Groq API, falls back to OpenRouter API, and drops cleanly to a
+    deterministic local NLP heuristic engine if remote APIs fail or are unconfigured.
     """
     if not review_text or not review_text.strip():
         return {
@@ -125,41 +160,42 @@ def analyze_movie_context(
             "status_message": "Awaiting review text input.",
         }
 
-    api_key = get_openrouter_api_key()
+    groq_key = get_groq_api_key()
+    openrouter_key = get_openrouter_api_key()
 
-    # If no key configured or fallback forced, run local NLP engine directly
-    if force_fallback or not api_key:
+    if force_fallback or (not groq_key and not openrouter_key):
         status_msg = (
-            "Local NLP Engine active (no OpenRouter API key configured)."
-            if not api_key else "Local NLP Engine active (offline fallback mode)."
+            "Local NLP Engine active (no Groq/OpenRouter API key configured)."
+            if (not groq_key and not openrouter_key)
+            else "Local NLP Engine active (offline fallback mode)."
         )
         return _heuristic_context_fallback(review_text, movie_title, failure_reason=status_msg)
 
-    # Attempt OpenRouter API across candidate models
-    llm_result, error_reason = _call_openrouter_api(review_text, movie_title, api_key)
-    if llm_result:
-        return llm_result
+    last_error = None
+    if groq_key:
+        llm_result, last_error = _call_groq_api(review_text, movie_title, groq_key)
+        if llm_result:
+            return llm_result
 
-    # Fallback seamlessly to local heuristic NLP engine on API failure
-    return _heuristic_context_fallback(review_text, movie_title, failure_reason=error_reason)
+    if openrouter_key:
+        llm_result, or_error = _call_openrouter_api(review_text, movie_title, openrouter_key)
+        if llm_result:
+            return llm_result
+        last_error = or_error or last_error
+
+    return _heuristic_context_fallback(review_text, movie_title, failure_reason=last_error)
 
 
-def _call_openrouter_api(
+def _call_chat_completions_api(
+    *,
+    provider_name: str,
+    api_url: str,
+    models: List[str],
+    headers: Dict[str, str],
     review_text: str,
     movie_title: Optional[str],
-    api_key: str,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """
-    Call OpenRouter API with prioritized model failover and parse structured JSON.
-    Returns (result_dict, None) on success or (None, error_str) on failure.
-    """
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "HTTP-Referer": "https://cinesense.ai",
-        "X-Title": "CineSense Movie Intelligence",
-        "Content-Type": "application/json",
-    }
-
+    """Shared OpenAI-compatible chat completions caller with model failover and strict JSON parsing."""
     movie_ctx = f"Film Title: {movie_title}\n" if movie_title else ""
     prompt = f"""You are a film critic and natural language processing expert.
 Analyze the following movie review to extract deep contextual cinematic insights.
@@ -180,11 +216,8 @@ Return ONLY a valid JSON object without markdown fences, preamble, or commentary
 }}
 """
 
-    last_error = "OpenRouter request failed"
-    # Try top candidate models (max 3 attempts to keep response snappy)
-    candidates_to_try = OPENROUTER_CANDIDATE_MODELS[:3]
-
-    for model in candidates_to_try:
+    last_error = f"{provider_name} request failed"
+    for model in models[:3]:
         payload = {
             "model": model,
             "messages": [
@@ -194,16 +227,16 @@ Return ONLY a valid JSON object without markdown fences, preamble, or commentary
                 },
                 {"role": "user", "content": prompt},
             ],
-            "max_tokens": 450,
+            "max_tokens": 900,
             "temperature": 0.2,
         }
 
         try:
             resp = requests.post(
-                OPENROUTER_API_URL,
+                api_url,
                 headers=headers,
                 json=payload,
-                timeout=5.0,  # Strict timeout for snappy UI
+                timeout=6.0,
             )
 
             if resp.status_code == 200:
@@ -227,38 +260,78 @@ Return ONLY a valid JSON object without markdown fences, preamble, or commentary
                     if not isinstance(aspects, list):
                         aspects = []
 
+                    clean_model = model.split(":")[0]
                     return {
                         "summary": str(parsed.get("summary", "Review context analyzed.")),
                         "aspects": aspects[:5],
                         "tone": str(parsed.get("tone", "Analytical")),
                         "nuance": str(parsed.get("nuance", "Balanced critical perspective.")),
                         "verdict": str(parsed.get("verdict", "Evaluated")),
-                        "engine": f"OpenRouter AI ({model.split(':')[0]})",
+                        "engine": f"{provider_name} AI ({clean_model})",
                         "is_fallback": False,
-                        "status_message": f"Live LLM context reasoning powered by {model.split(':')[0]} via OpenRouter.",
+                        "status_message": f"Live LLM context reasoning powered by {clean_model} via {provider_name}.",
                     }, None
-                else:
-                    last_error = f"{model} JSON parsing failed"
+                last_error = f"{model} JSON parsing failed"
             elif resp.status_code == 429:
                 last_error = f"Rate limited upstream on {model} (HTTP 429)"
             elif resp.status_code == 502:
                 last_error = f"Model provider temporarily unavailable for {model} (HTTP 502)"
             elif resp.status_code == 402:
-                last_error = "OpenRouter free credits exhausted (HTTP 402)"
+                last_error = f"{provider_name} credits exhausted (HTTP 402)"
             else:
-                last_error = f"OpenRouter status {resp.status_code}"
+                last_error = f"{provider_name} status {resp.status_code}"
 
         except requests.exceptions.Timeout:
-            last_error = f"OpenRouter model {model} timed out (>5s)"
+            last_error = f"{provider_name} model {model} timed out (>6s)"
         except Exception as exc:
             last_error = f"Connection error: {str(exc)}"
 
     return None, last_error
 
 
+def _call_groq_api(
+    review_text: str,
+    movie_title: Optional[str],
+    api_key: str,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Call Groq OpenAI-compatible Chat Completions API with model failover."""
+    return _call_chat_completions_api(
+        provider_name="Groq",
+        api_url=GROQ_API_URL,
+        models=GROQ_CANDIDATE_MODELS,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        review_text=review_text,
+        movie_title=movie_title,
+    )
+
+
+def _call_openrouter_api(
+    review_text: str,
+    movie_title: Optional[str],
+    api_key: str,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Call OpenRouter API with prioritized model failover."""
+    return _call_chat_completions_api(
+        provider_name="OpenRouter",
+        api_url=OPENROUTER_API_URL,
+        models=OPENROUTER_CANDIDATE_MODELS,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "HTTP-Referer": "https://cinevault.app",
+            "X-Title": "CineVault Cinema Intelligence",
+            "Content-Type": "application/json",
+        },
+        review_text=review_text,
+        movie_title=movie_title,
+    )
+
+
 def _extract_json_from_llm(text: str) -> Optional[Dict[str, Any]]:
-    """Extract and parse JSON from LLM text output even if surrounded by markdown fences."""
-    text_clean = text.strip()
+    """Extract and parse JSON from LLM text output even if surrounded by think tags or markdown fences."""
+    text_clean = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.IGNORECASE).strip()
     if text_clean.startswith("```"):
         text_clean = re.sub(r"^```[a-zA-Z]*\n?", "", text_clean)
         text_clean = re.sub(r"\n?```$", "", text_clean)

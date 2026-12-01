@@ -1,5 +1,5 @@
 """
-CineSense — Movie Review Intelligence
+CineVault — Stream, Critique & Cinema Intelligence
 Main Application Entry Point and Tab Router.
 """
 
@@ -13,7 +13,7 @@ if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
 
 from ui.theme import inject_css
-from ui.components import render_footer, render_header, render_navigation
+from ui.components import render_footer, render_header, render_navigation, sync_browser_theme
 from services.prediction_service import preload_all_models
 from ui.tabs.home import render_home_tab
 from ui.tabs.overview import render_overview_tab
@@ -25,7 +25,7 @@ from ui.tabs.pipeline import render_pipeline_tab
 
 # Configure Streamlit page defaults
 st.set_page_config(
-    page_title="CineSense — Movie Review Intelligence",
+    page_title="CineVault — Stream, Critique & Cinema Intelligence",
     page_icon=":material/movie:",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -33,6 +33,9 @@ st.set_page_config(
 
 
 def main() -> None:
+    # 0. Sync persisted Light/Dark theme from browser localStorage
+    sync_browser_theme()
+
     # 1. Inject single unified CSS block with Google Fonts & design tokens
     inject_css()
 

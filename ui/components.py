@@ -4,6 +4,7 @@ Adheres strictly to the calm, light-first analytics design system.
 """
 
 import html
+import json
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
@@ -19,7 +20,70 @@ from ui.theme import (
     LIGHT_THEME,
     get_plotly_layout,
 )
-import streamlit.components.v1 as st_components
+
+
+_THEME_PERSIST_JS = """
+export default function(component) {
+    const { data, setStateValue } = component;
+    const cfg = data || {};
+    try {
+        if (cfg.save && cfg.theme) {
+            localStorage.setItem('cinevaultTheme', cfg.theme);
+            return;
+        }
+        if (!cfg.hydrated) {
+            const saved = localStorage.getItem('cinevaultTheme');
+            if ((saved === 'light' || saved === 'dark') && saved !== cfg.theme) {
+                setStateValue('saved_theme', saved);
+            }
+        }
+    } catch (e) {}
+}
+"""
+
+_THEME_PERSIST_COMPONENT = None
+try:
+    if hasattr(st, "components") and hasattr(st.components, "v2"):
+        _THEME_PERSIST_COMPONENT = st.components.v2.component(
+            "cinevault_theme_persistence",
+            css=":host { display: none !important; height: 0 !important; margin: 0 !important; padding: 0 !important; }",
+            js=_THEME_PERSIST_JS,
+        )
+except Exception:
+    _THEME_PERSIST_COMPONENT = None
+
+
+def sync_browser_theme() -> None:
+    """
+    Hydrate and persist the user's Light/Dark theme selection in browser localStorage['cinevaultTheme']
+    so theme choice survives page reloads and poster navigation links.
+    """
+    if "theme_mode" not in st.session_state:
+        st.session_state["theme_mode"] = "dark"
+
+    if _THEME_PERSIST_COMPONENT is None:
+        return
+
+    should_save = bool(st.session_state.pop("_theme_dirty", False))
+    is_hydrated = bool(st.session_state.get("_theme_hydrated", False))
+
+    res = _THEME_PERSIST_COMPONENT(
+        key="cinevault_theme_sync",
+        data={
+            "theme": st.session_state["theme_mode"],
+            "save": should_save,
+            "hydrated": is_hydrated,
+        },
+        on_saved_theme_change=lambda: None,
+    )
+
+    if not is_hydrated and res is not None:
+        saved_theme = res.get("saved_theme") if isinstance(res, dict) else getattr(res, "saved_theme", None)
+        if saved_theme in ("light", "dark"):
+            st.session_state["_theme_hydrated"] = True
+            if saved_theme != st.session_state["theme_mode"]:
+                st.session_state["theme_mode"] = saved_theme
+                st.rerun()
 
 
 def get_current_theme_tokens() -> Dict[str, str]:
@@ -31,6 +95,97 @@ def get_current_theme_tokens() -> Dict[str, str]:
     except Exception:
         pass
     return LIGHT_THEME if theme_mode == "light" else DARK_THEME
+
+
+PLOTLY_RESPONSIVE_CONFIG: Dict[str, Any] = {
+    "displayModeBar": "hover",
+    "displaylogo": False,
+    "responsive": True,
+}
+
+
+def render_movie_poster_card_html(
+    movie: Dict[str, Any],
+    *,
+    meta_left_html: Optional[str] = None,
+    meta_right_html: Optional[str] = None,
+    hover_sub_text: Optional[str] = None,
+    extra_meta_html: str = "",
+    badge_html: Optional[str] = None,
+    card_style: str = "",
+) -> str:
+    """Build accessible clickable 2:3 cinema poster card HTML shared across grids and shelves."""
+    raw_id = movie.get("id") or movie.get("movie_id")
+    href = f"?tab=Movies&movie={html.escape(str(raw_id), quote=True)}" if raw_id else "?tab=Movies"
+    title = str(movie.get("title", "Untitled"))
+    year = str(movie.get("release_year") or movie.get("year") or (movie.get("release_date") or "")[:4] or "N/A")
+    score = float(movie.get("audience_score", 0.0) or 0.0)
+    raw_poster = movie.get("poster_url") or movie.get("poster") or ""
+    poster_url = str(raw_poster) if str(raw_poster).startswith(("https://", "http://")) else ""
+
+    safe_title = html.escape(title)
+    safe_title_attr = html.escape(title, quote=True)
+    safe_year = html.escape(year)
+    img_el = (
+        f'<img src="{html.escape(poster_url, quote=True)}" class="cinesense-poster-img" alt="{safe_title_attr}" loading="lazy" decoding="async" />'
+        if poster_url
+        else '<div class="cinesense-poster-placeholder"><span>Film Archive</span><span>No poster</span></div>'
+    )
+    score_badge = (
+        '<div class="cinesense-poster-badge-wrap">'
+        f'<span class="cinesense-score-pill"><span style="color:var(--accent);">★</span> {score:.1f}</span>'
+        '</div>'
+        if movie.get("audience_score") is not None
+        else ""
+    )
+    hover_sub = html.escape(hover_sub_text) if hover_sub_text is not None else safe_year
+    top_left_badge = badge_html or ""
+    right_part = f'<span>{meta_right_html}</span>' if meta_right_html else ""
+    left_part = meta_left_html if meta_left_html is not None else f'<span>{safe_year}</span>'
+    style_attr = f' style="{card_style}"' if card_style else ""
+
+    return (
+        f'<a href="{href}" target="_self" class="cinesense-poster-link" aria-label="{safe_title_attr} ({safe_year})">'
+        f'<div class="cinesense-film-card"{style_attr}>'
+        f'<div class="cinesense-poster-frame">'
+        f'{img_el}'
+        f'{top_left_badge}'
+        f'<div class="cinesense-poster-gradient"></div>'
+        f'{score_badge}'
+        f'<div class="cinesense-poster-hover-overlay">'
+        f'<div class="cinesense-hover-title">{safe_title}</div>'
+        f'<div class="cinesense-hover-year">{hover_sub}</div>'
+        f'</div>'
+        f'</div>'
+        f'<div class="cinesense-card-content">'
+        f'<div class="cinesense-film-title" title="{safe_title_attr}">{safe_title}</div>'
+        f'<div class="cinesense-film-meta" style="display:flex; justify-content:space-between; align-items:center; gap:0.35rem;">'
+        f'{left_part}{right_part}'
+        f'</div>'
+        f'{extra_meta_html}'
+        f'</div>'
+        f'</div>'
+        f'</a>'
+    )
+
+
+def render_responsive_poster_grid(
+    movies: List[Dict[str, Any]],
+    *,
+    cols: int = 5,
+    card_builder: Optional[Any] = None,
+) -> None:
+    """Render movie poster cards inside a responsive CSS grid (desktop 5-6 cols, tablet 3, mobile 2)."""
+    if not movies:
+        return
+    grid_cls = "cinesense-poster-grid cols-6" if cols >= 6 else ("cinesense-poster-grid cols-4" if cols == 4 else "cinesense-poster-grid")
+    cards_html = []
+    for movie in movies:
+        if card_builder is not None:
+            cards_html.append(card_builder(movie))
+        else:
+            cards_html.append(render_movie_poster_card_html(movie))
+    render_html(f'<div class="{grid_cls}">{"".join(cards_html)}</div>')
 
 
 def render_html(html_str: str) -> None:
@@ -89,9 +244,9 @@ def render_header() -> None:
         st.markdown(
             """
             <div class="cinesense-header-brand">
-                <h1 class="cinesense-brand-title">CineSense</h1>
+                <h1 class="cinesense-brand-title">CineVault</h1>
                 <p class="cinesense-brand-tagline">
-                    Paste a movie review and see whether three models read it as positive or negative.
+                    Stream cinema, log your diary, and see how three NLP models read any review.
                 </p>
             </div>
             """,
@@ -102,21 +257,23 @@ def render_header() -> None:
         b1, b2, b3 = st.columns([1.35, 1.35, 0.85], gap="small", vertical_alignment="center")
 
         with b1:
-            if st.button("Analyze a review", type="primary", key="hdr_analyze_cta", use_container_width=True):
+            if st.button("Analyze a review", type="primary", key="hdr_analyze_cta", width="stretch"):
                 set_active_tab("Analyzer")
                 st.rerun()
 
         with b2:
-            if st.button("See model results", type="secondary", key="hdr_bench_cta", use_container_width=True):
+            if st.button("See model results", type="secondary", key="hdr_bench_cta", width="stretch"):
                 set_active_tab("Benchmarks")
                 st.rerun()
 
         with b3:
-            curr_theme = st.session_state.get("theme_mode", "light")
+            curr_theme = st.session_state.get("theme_mode", "dark")
             toggle_icon = ":material/dark_mode:" if curr_theme == "light" else ":material/light_mode:"
             toggle_label = "Dark" if curr_theme == "light" else "Light"
-            if st.button(toggle_label, icon=toggle_icon, type="secondary", key="hdr_theme_toggle", use_container_width=True):
+            if st.button(toggle_label, icon=toggle_icon, type="secondary", key="hdr_theme_toggle", width="stretch"):
                 st.session_state["theme_mode"] = "dark" if curr_theme == "light" else "light"
+                st.session_state["_theme_hydrated"] = True
+                st.session_state["_theme_dirty"] = True
                 st.rerun()
 
 
@@ -136,9 +293,9 @@ def render_footer() -> None:
     with col_left:
         st.markdown(
             """
-            <div class="cinesense-footer-brand">CineSense</div>
+            <div class="cinesense-footer-brand">CineVault</div>
             <p class="cinesense-footer-desc">
-                Compares Logistic Regression, Naive Bayes and a BiLSTM on 50,000 IMDB reviews. Built as a data science project.
+                Streams via VidSrc &amp; Vidora, tracks your watched diary, and compares Logistic Regression, Naive Bayes, and BiLSTM on 50,000 IMDB reviews with Groq contextual NLP.
             </p>
             """,
             unsafe_allow_html=True,
@@ -156,7 +313,7 @@ def render_footer() -> None:
         for label, tab_name, col in links:
             with col:
                 st.markdown('<div class="cinesense-footer-link-btn">', unsafe_allow_html=True)
-                if st.button(label, key=f"ftr_lnk_{tab_name.lower().replace(' ', '_')}", use_container_width=True):
+                if st.button(label, key=f"ftr_lnk_{tab_name.lower().replace(' ', '_')}", width="stretch"):
                     set_active_tab(tab_name)
                     st.rerun()
                 st.markdown('</div>', unsafe_allow_html=True)
@@ -211,8 +368,8 @@ def render_navigation() -> str:
 
     st.session_state["active_tab"] = current
 
-    # 8 columns: 3 left tabs, 1 thin divider, 4 right tabs
-    cols = st.columns([1.1, 1.1, 1.25, 0.08, 1.1, 1.1, 1.2, 1.35])
+    # 8 columns kept in one scrollable row (wrap=False prevents vertical stack on <= 640px)
+    cols = st.columns([1.1, 1.1, 1.25, 0.08, 1.1, 1.1, 1.2, 1.35], wrap=False)
 
     # Left group: Home (col 0), Movies (col 1), Analyzer (col 2)
     left_tabs = [t for t in TAB_CONFIG if t["group"] == "left"]
@@ -226,7 +383,7 @@ def render_navigation() -> str:
                 tab_name,
                 key=f"nav_tab_{tab_name.lower().replace(' ', '_')}",
                 icon=tab["icon"],
-                use_container_width=True,
+                width="stretch",
             ):
                 if tab_name == "Home":
                     st.session_state["home_now_offset"] = st.session_state.get("home_now_offset", 0) + 5
@@ -258,7 +415,7 @@ def render_navigation() -> str:
                 tab_name,
                 key=f"nav_tab_{tab_name.lower().replace(' ', '_')}",
                 icon=tab["icon"],
-                use_container_width=True,
+                width="stretch",
             ):
                 if tab_name == "Home":
                     st.session_state["home_now_offset"] = st.session_state.get("home_now_offset", 0) + 5
@@ -321,7 +478,7 @@ def render_navigation() -> str:
     })();
     </script>
     """
-    st_components.html(keyboard_script, height=0, width=0)
+    st.iframe(keyboard_script, height=1, width=1)
 
     return current
 
@@ -423,14 +580,16 @@ def render_pipeline_strip() -> None:
 
 def render_empty_state(title: str, message: str) -> None:
     """Render a polite, calm empty state container."""
+    safe_title = html.escape(str(title))
+    safe_message = html.escape(str(message))
     st.markdown(
         f"""
         <div class="cinesense-card" style="text-align:center; padding: 2.5rem 1.5rem; background: var(--surface);">
             <div style="font-family: var(--font-heading); font-size: 1.15rem; font-weight: 600; color: var(--ink); margin-bottom: 0.35rem;">
-                {title}
+                {safe_title}
             </div>
             <div style="font-family: var(--font-body); font-size: 0.9rem; color: var(--muted); max-width: 480px; margin: 0 auto; line-height: 1.45;">
-                {message}
+                {safe_message}
             </div>
         </div>
         """,
@@ -570,18 +729,6 @@ def plot_probability_meter(pos_prob: float, neg_prob: float) -> go.Figure:
         text=f"{neg_pct}% Negative" if neg_pct >= 20 else "",
         textposition="inside",
         insidetextanchor="middle",
-        textfont=dict(family="Inter, sans-serif", size=11, color="#FFFFFF"),
-        hoverinfo="none",
-    ))
-    fig.add_trace(go.Bar(
-        y=["Score"],
-        x=[neg_pct],
-        name=f"Negative ({neg_pct}%)",
-        orientation="h",
-        marker=dict(color=LIGHT_THEME["neg"]),
-        text=f"{neg_pct}% Negative" if neg_pct >= 20 else "",
-        textposition="inside",
-        insidetextanchor="middle",
         textfont=dict(family="IBM Plex Sans", size=11, color="#FFFFFF"),
         hoverinfo="none",
     ))
@@ -627,8 +774,10 @@ def plot_distinctive_words_bar(
         hovertemplate="<b>%{y}</b>: %{x:.3f} separation weight<extra></extra>",
     ))
 
-    layout = get_plotly_layout(height=340, margin=dict(l=90, r=40, t=10, b=35))
+    layout = get_plotly_layout(height=340, margin=dict(l=16, r=36, t=12, b=38))
     layout["xaxis"]["title"] = "TF-IDF Logistic Regression Magnitude"
+    layout["xaxis"]["automargin"] = True
+    layout["yaxis"]["automargin"] = True
     fig.update_layout(layout)
     return fig
 
@@ -654,8 +803,10 @@ def plot_top_features_divergent(top_features: Dict[str, List[Dict[str, Any]]], t
         hoverinfo="x+y",
     ))
 
-    layout = get_plotly_layout(height=480, margin=dict(l=100, r=40, t=10, b=40))
+    layout = get_plotly_layout(height=480, margin=dict(l=16, r=36, t=12, b=42))
     layout["xaxis"]["title"] = "Coefficient Weight (Positive vs Negative Association)"
+    layout["xaxis"]["automargin"] = True
+    layout["yaxis"]["automargin"] = True
     layout["yaxis"]["autorange"] = "reversed"
     fig.update_layout(layout)
     return fig
@@ -688,11 +839,13 @@ def plot_benchmarks_bar_chart(comp_df: pd.DataFrame) -> go.Figure:
                 marker_color=col_color,
             ))
 
-    layout = get_plotly_layout(height=340, barmode="group", margin=dict(l=45, r=20, t=15, b=40))
+    layout = get_plotly_layout(height=350, barmode="group", margin=dict(l=20, r=16, t=54, b=42))
     layout["yaxis"]["range"] = [60, 100]
     layout["yaxis"]["title"] = "Score (%) [Baseline starts at 60%]"
+    layout["yaxis"]["automargin"] = True
     layout["xaxis"]["title"] = "Model Architecture"
-    layout["legend"] = dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+    layout["xaxis"]["automargin"] = True
+    layout["legend"] = dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
     fig.update_layout(layout)
     return fig
 
@@ -728,12 +881,14 @@ def plot_roc_curves(models_dict: Dict[str, Any]) -> go.Figure:
         line=dict(color=theme["muted"], width=1.5, dash="dash"),
     ))
 
-    layout = get_plotly_layout(height=340, margin=dict(l=45, r=20, t=15, b=40))
+    layout = get_plotly_layout(height=360, margin=dict(l=20, r=16, t=64, b=42))
     layout["xaxis"]["title"] = "False Positive Rate (1 - Specificity)"
     layout["yaxis"]["title"] = "True Positive Rate (Sensitivity)"
+    layout["xaxis"]["automargin"] = True
+    layout["yaxis"]["automargin"] = True
     layout["xaxis"]["range"] = [0, 1]
     layout["yaxis"]["range"] = [0, 1.02]
-    layout["legend"] = dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+    layout["legend"] = dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
     fig.update_layout(layout)
     return fig
 
@@ -766,27 +921,30 @@ def plot_confusion_matrix(cm: List[List[int]], model_name: str) -> go.Figure:
         showscale=False,
     ))
 
-    layout = get_plotly_layout(height=280, margin=dict(l=70, r=20, t=15, b=40))
+    layout = get_plotly_layout(height=280, margin=dict(l=20, r=16, t=15, b=42))
     layout["xaxis"]["title"] = "Predicted Sentiment"
     layout["yaxis"]["title"] = "Actual Sentiment"
+    layout["xaxis"]["automargin"] = True
+    layout["yaxis"]["automargin"] = True
     fig.update_layout(layout)
     return fig
 
 
 
 def render_context_intelligence_card(context_data: Dict[str, Any]) -> None:
-    """Render cinematic context analysis, tone, aspects, and nuance breakdown."""
+    """Render cinematic context analysis, tone, aspects, and nuance breakdown with strict HTML escaping."""
     is_fallback = context_data.get("is_fallback", False)
-    engine_name = context_data.get("engine", "NLP Context Engine")
-    summary = context_data.get("summary", "")
-    tone = context_data.get("tone", "Measured")
-    nuance = context_data.get("nuance", "")
-    verdict = context_data.get("verdict", "Evaluated")
+    engine_name = html.escape(str(context_data.get("engine", "NLP Context Engine")))
+    summary = html.escape(str(context_data.get("summary", "")))
+    tone = html.escape(str(context_data.get("tone", "Measured")))
+    nuance = html.escape(str(context_data.get("nuance", "")))
+    verdict = html.escape(str(context_data.get("verdict", "Evaluated")))
     aspects = context_data.get("aspects", [])
-    status_msg = context_data.get("status_message", "")
+    status_msg = html.escape(str(context_data.get("status_message", "")))
 
     if not is_fallback:
-        badge_html = '<span class="badge-neutral" style="color:var(--pos); background:var(--pos-bg); border-color:var(--pos-border); font-weight:600;">LIVE OPENROUTER LLM</span>'
+        live_label = "LIVE GROQ LLM" if "groq" in engine_name.lower() else "LIVE OPENROUTER LLM"
+        badge_html = f'<span class="badge-neutral" style="color:var(--pos); background:var(--pos-bg); border-color:var(--pos-border); font-weight:600;">{live_label}</span>'
     else:
         badge_html = '<span class="badge-neutral" style="color:var(--warn); background:var(--warn-bg); border-color:var(--warn-border); font-weight:600;">OFFLINE NLP ENGINE</span>'
 
@@ -794,21 +952,24 @@ def render_context_intelligence_card(context_data: Dict[str, Any]) -> None:
     if aspects:
         aspects_html = '<div style="font-family:var(--font-mono); font-size:0.7rem; text-transform:uppercase; color:var(--muted); margin-top:0.6rem; margin-bottom:0.4rem;">Extracted Cinematic Aspects</div>'
         for asp in aspects:
-            asp_sentiment = asp.get("sentiment", "Positive")
-            if asp_sentiment.lower() == "positive":
+            raw_sent = str(asp.get("sentiment", "Positive"))
+            if raw_sent.lower() == "positive":
                 badge_class = "badge-pos"
-            elif asp_sentiment.lower() == "negative":
+            elif raw_sent.lower() == "negative":
                 badge_class = "badge-neg"
             else:
                 badge_class = "badge-neutral"
+            safe_aspect = html.escape(str(asp.get("aspect", "Aspect")))
+            safe_detail = html.escape(str(asp.get("detail", "")))
+            safe_sent = html.escape(raw_sent)
 
             aspects_html += f"""
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; padding:0.4rem 0.55rem; background:var(--surface-2); border-radius:4px; margin-bottom:0.35rem; border:1px solid var(--line);">
-                <div style="max-width:75%;">
-                    <strong style="font-family:var(--font-heading); font-size:0.85rem; color:var(--ink);">{asp.get('aspect', 'Aspect')}:</strong>
-                    <span style="font-family:var(--font-body); font-size:0.82rem; color:var(--muted); margin-left:0.25rem;">{asp.get('detail', '')}</span>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.4rem 0.65rem; padding:0.45rem 0.6rem; background:var(--surface-2); border-radius:4px; margin-bottom:0.35rem; border:1px solid var(--line);">
+                <div style="flex: 1 1 180px; min-width: 0;">
+                    <strong style="font-family:var(--font-heading); font-size:0.85rem; color:var(--ink);">{safe_aspect}:</strong>
+                    <span style="font-family:var(--font-body); font-size:0.82rem; color:var(--muted); margin-left:0.25rem;">{safe_detail}</span>
                 </div>
-                <span class="{badge_class}" style="font-size:0.7rem; padding:0.1rem 0.4rem;">{asp_sentiment}</span>
+                <span class="{badge_class}" style="font-size:0.7rem; padding:0.12rem 0.45rem; flex-shrink:0;">{safe_sent}</span>
             </div>
             """
 
@@ -876,8 +1037,10 @@ def plot_lime_feature_bars(features: List[Tuple[str, float]], title: str = "") -
         hoverinfo="x+y",
     ))
 
-    layout = get_plotly_layout(height=max(220, len(features) * 26 + 60), margin=dict(l=100, r=40, t=15, b=40))
+    layout = get_plotly_layout(height=max(220, len(features) * 26 + 60), margin=dict(l=16, r=36, t=15, b=42))
     layout["xaxis"]["title"] = "LIME Contribution Weight (Negative ← 0 → Positive)"
+    layout["xaxis"]["automargin"] = True
+    layout["yaxis"]["automargin"] = True
     layout["xaxis"]["zeroline"] = True
     layout["xaxis"]["zerolinecolor"] = theme["line"]
     layout["xaxis"]["zerolinewidth"] = 1.5
@@ -918,9 +1081,11 @@ def plot_failure_patterns_bar(patterns: List[Dict[str, Any]], overall_error_rate
         annotation_position="top right",
         annotation_font=dict(family="IBM Plex Mono", size=10, color=theme["muted"]),
     )
-    layout = get_plotly_layout(height=260, margin=dict(l=220, r=90, t=25, b=40))
+    layout = get_plotly_layout(height=270, margin=dict(l=16, r=52, t=28, b=42))
     layout["xaxis"]["title"] = "Subset Classification Error Rate (%)"
     layout["xaxis"]["ticksuffix"] = "%"
+    layout["xaxis"]["automargin"] = True
+    layout["yaxis"]["automargin"] = True
     fig.update_layout(layout)
     return fig
 
@@ -1063,11 +1228,10 @@ def render_letterboxd_review_card(
     """
     render_html(card_html)
 
-    # Interactive like button
-    btn_col, _ = st.columns([1.5, 4])
-    with btn_col:
+    # Interactive like button (wraps cleanly at natural width)
+    with st.container(horizontal=True):
         like_btn_key = f"btn_like_{key_prefix}_{r_id}"
-        if st.button(f"♥ Helpful ({likes})", key=like_btn_key, use_container_width=True):
+        if st.button(f"♥ Helpful ({likes})", key=like_btn_key, width="content"):
             like_review(r_id)
             st.rerun()
 
@@ -1119,8 +1283,8 @@ def render_letterboxd_reviews_section(
                         </span>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:1.25rem;">
-                    <div style="text-align:right;">
+                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.65rem 1.25rem;">
+                    <div>
                         <span class="badge-pos" style="font-size:0.75rem;">{pos_pct:.0f}% Positive AI Consensus</span>
                         <div style="font-family:var(--font-mono); font-size:0.72rem; color:var(--muted); margin-top:0.2rem;">
                             {stats.get('liked_percentage', 0):.0f}% marked with ❤️
@@ -1182,9 +1346,9 @@ def render_letterboxd_reviews_section(
                 key=f"compose_body_{m_id}",
             )
 
-            submit_col, _ = st.columns([1.8, 3])
-            with submit_col:
-                if st.button("Publish review", type="primary", use_container_width=True, key=f"btn_pub_rev_{m_id}"):
+            with st.container(horizontal=True):
+                publish_clicked = st.button("Publish review", type="primary", width="content", key=f"btn_pub_rev_{m_id}")
+            if publish_clicked:
                     if not review_body.strip():
                         st.warning("Please enter review text before publishing.")
                     else:
@@ -1332,13 +1496,11 @@ def render_letterboxd_watched_actions(
                 """
             )
 
-    # Interactive Action Buttons
-    c_btn1, c_btn2, c_btn3 = st.columns([1.5, 1.2, 1.4], gap="small", vertical_alignment="center")
-
-    with c_btn1:
+    # Interactive Action Buttons (wraps gracefully from desktop row to mobile)
+    with st.container(horizontal=True, vertical_alignment="center"):
         watch_btn_label = "Watched (Logged)" if is_watched else "Mark as watched"
         watch_btn_icon = ":material/check:" if is_watched else ":material/visibility:"
-        if st.button(watch_btn_label, icon=watch_btn_icon, key=f"{key_prefix}_toggle_watched_{m_id}", use_container_width=True):
+        if st.button(watch_btn_label, icon=watch_btn_icon, key=f"{key_prefix}_toggle_watched_{m_id}", width="content"):
             now_watched = toggle_movie_watched({
                 "id": m_id,
                 "title": m_title,
@@ -1351,10 +1513,9 @@ def render_letterboxd_watched_actions(
                 st.toast(f"Removed '{m_title}' from your diary.")
             st.rerun()
 
-    with c_btn2:
         heart_label = "Liked" if is_liked else "Like"
         heart_icon = ":material/favorite:" if is_liked else ":material/favorite_border:"
-        if st.button(heart_label, icon=heart_icon, key=f"{key_prefix}_toggle_liked_{m_id}", use_container_width=True):
+        if st.button(heart_label, icon=heart_icon, key=f"{key_prefix}_toggle_liked_{m_id}", width="content"):
             now_liked = toggle_movie_liked({
                 "id": m_id,
                 "title": m_title,
@@ -1367,7 +1528,6 @@ def render_letterboxd_watched_actions(
                 st.toast(f"Unliked '{m_title}'.")
             st.rerun()
 
-    with c_btn3:
         if is_watched:
             rating_opts = [5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0, 1.5, 1.0]
             curr_idx = rating_opts.index(user_rating) if user_rating in rating_opts else 1
@@ -1378,6 +1538,7 @@ def render_letterboxd_watched_actions(
                 format_func=lambda r: f"{format_letterboxd_stars(r)} ({r}★)",
                 key=f"{key_prefix}_quick_rate_{m_id}",
                 label_visibility="collapsed",
+                width=165,
             )
             if new_r != user_rating:
                 mark_movie_as_watched(
@@ -1390,7 +1551,7 @@ def render_letterboxd_watched_actions(
                 st.toast(f"Rated '{m_title}' {new_r}★.")
                 st.rerun()
         else:
-            if st.button("Log & rate", icon=":material/star:", key=f"{key_prefix}_log_rate_{m_id}", use_container_width=True):
+            if st.button("Log & rate", icon=":material/star:", key=f"{key_prefix}_log_rate_{m_id}", width="content"):
                 mark_movie_as_watched(
                     movie_id=m_id,
                     title=m_title,
@@ -1444,63 +1605,541 @@ def render_watched_movies_grid() -> None:
         """
     )
 
-    n_cols = 4
-    rows = [watched_movies[i : i + n_cols] for i in range(0, len(watched_movies), n_cols)]
-    for r_idx, row in enumerate(rows):
-        cols = st.columns(n_cols)
-        for c_idx, m in enumerate(row):
-            with cols[c_idx]:
+    with st.grid(4, min_column_width=155, gap="medium") as diary_grid:
+        for idx, m in enumerate(watched_movies):
+            with diary_grid.cell():
                 title = m.get("title", "Untitled")
                 year = m.get("year", "N/A")
-                poster = m.get("poster_url", "")
                 w_date = m.get("formatted_date", "Logged")
                 rating = m.get("rating")
                 is_liked = m.get("is_liked", False)
                 stars_html = f'<span style="color:#00e054; font-size:0.85rem;">{format_letterboxd_stars(rating)}</span>' if rating else ""
                 heart_html = '<span style="color:#FF8000; font-size:0.85rem;">🧡</span>' if is_liked else ""
-
-                img_html = (
-                    f'<img src="{poster}" class="cinesense-poster-img" alt="{title}" loading="lazy" />'
-                    if poster
-                    else '<div class="cinesense-poster-placeholder"><span>🎬</span> No Poster</div>'
+                extra_html = (
+                    f'<div style="display:flex; align-items:center; gap:0.4rem; margin-top:0.25rem;">'
+                    f'{stars_html} {heart_html}'
+                    f'</div>'
+                    if (stars_html or heart_html)
+                    else ""
                 )
-
-                render_html(
-                    f"""
-                    <div class="cinesense-film-card">
-                        <div class="cinesense-poster-frame">
-                            {img_html}
-                            <div class="cinesense-watched-poster-badge">👁️ Watched</div>
-                        </div>
-                        <div class="cinesense-card-content">
-                            <div class="cinesense-film-title" title="{title}">{title}</div>
-                            <div class="cinesense-film-meta">
-                                <span>{year}</span>
-                                <span>&bull;</span>
-                                <span style="font-size:0.75rem;">{w_date}</span>
-                            </div>
-                            <div style="display:flex; align-items:center; gap:0.4rem; margin-top:0.25rem;">
-                                {stars_html} {heart_html}
-                            </div>
-                        </div>
-                    </div>
-                    """
+                card_html = render_movie_poster_card_html(
+                    m,
+                    meta_left_html=f'<span>{html.escape(str(year))}</span>',
+                    meta_right_html=f'<span style="font-size:0.75rem;">{html.escape(str(w_date))}</span>',
+                    extra_meta_html=extra_html,
+                    badge_html='<div class="cinesense-watched-poster-badge">Watched</div>',
+                    card_style="margin-bottom:0.4rem;",
                 )
-                w_col1, w_col2 = st.columns([1, 1])
-                with w_col1:
-                    if st.button("Inspect film", key=f"watched_inspect_{m.get('movie_id', c_idx)}_{r_idx}_{c_idx}", use_container_width=True):
-                        st.session_state["selected_movie_data"] = {
-                            "id": m.get("movie_id"),
-                            "title": title,
-                            "release_year": year,
-                            "poster_url": poster,
+                render_html(card_html)
+                if st.button("Unmark", key=f"watched_rm_{m.get('movie_id', idx)}_{idx}", width="stretch"):
+                    unmark_movie_as_watched(m.get("movie_id"), title)
+                    st.rerun()
+
+
+_STREAM_PLAYER_HTML = """
+<div class="vidora-shell" id="vidora-shell">
+    <div class="vidora-topbar">
+        <span class="vidora-topbar-title" id="vp-title">Screening Room</span>
+        <div class="vidora-topbar-actions">
+            <span class="vidora-topbar-meta" id="vp-badge"></span>
+            <button type="button" class="vidora-btn" id="vidora-nopopup-btn" title="Switch to Vidora with popup blocking enabled" style="display:none;">No-Popup (Vidora)</button>
+            <button type="button" class="vidora-btn" id="vidora-reload-btn" title="Reload stream">Reload</button>
+            <button type="button" class="vidora-btn" id="vidora-fs-btn" title="Toggle fullscreen">Fullscreen</button>
+        </div>
+    </div>
+    <div class="vidora-frame-wrap">
+        <iframe
+            id="vidora-iframe"
+            frameborder="0"
+            allowfullscreen
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            referrerpolicy="origin"
+        ></iframe>
+    </div>
+    <div class="vidora-telemetry" aria-live="polite">
+        <span class="vidora-status-group">
+            <span class="vidora-status-pill">
+                <span class="vidora-dot" id="vidora-dot" aria-hidden="true"></span>
+                <span id="vidora-event-label">READY</span>
+            </span>
+            <span class="vidora-saved" id="vidora-saved-badge">Progress saved</span>
+        </span>
+        <div class="vidora-controls" id="vp-controls" role="group" aria-label="Player controls" style="display:none;">
+            <button type="button" class="vidora-btn" id="vs-play" title="Play">Play</button>
+            <button type="button" class="vidora-btn" id="vs-pause" title="Pause" style="display:none;">Pause</button>
+            <button type="button" class="vidora-btn" id="vs-rew" title="Rewind 10s">-10s</button>
+            <button type="button" class="vidora-btn" id="vs-fwd" title="Forward 10s">+10s</button>
+            <button type="button" class="vidora-btn" id="vs-mute" title="Toggle mute">Mute</button>
+            <button type="button" class="vidora-btn" id="vs-rate" title="Cycle playback speed">1×</button>
+        </div>
+        <span id="vidora-time-label">0:00</span>
+    </div>
+</div>
+"""
+
+_STREAM_PLAYER_CSS = """
+* { box-sizing: border-box; margin: 0; padding: 0; }
+.vidora-shell {
+    width: 100%;
+    height: var(--vp-height, 600px);
+    display: flex;
+    flex-direction: column;
+    background: var(--vp-surface, #161B22);
+    border: 1px solid var(--vp-line, #30363D);
+    border-radius: 8px;
+    overflow: hidden;
+    font-family: 'Albert Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    color: var(--vp-ink, #F0F6FC);
+    touch-action: manipulation;
+}
+.vidora-topbar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    padding: 0.55rem 0.9rem;
+    background: var(--vp-surface, #161B22);
+    border-bottom: 1px solid var(--vp-line, #30363D);
+}
+.vidora-topbar-title {
+    flex: 1 1 160px;
+    min-width: 0;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--vp-ink, #F0F6FC);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.vidora-topbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-shrink: 0;
+}
+.vidora-topbar-meta {
+    font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--vp-muted, #8B949E);
+    flex-shrink: 0;
+}
+.vidora-btn {
+    background: var(--vp-surface-2, #1F242C);
+    border: 1px solid var(--vp-line, #30363D);
+    color: var(--vp-ink, #F0F6FC);
+    font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    padding: 0.28rem 0.58rem;
+    min-height: 30px;
+    border-radius: 4px;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: border-color 150ms ease, color 150ms ease;
+}
+.vidora-btn:hover {
+    border-color: var(--vp-accent, #D29922);
+    color: var(--vp-accent, #D29922);
+}
+.vidora-btn:focus-visible {
+    outline: 2px solid var(--vp-accent, #D29922);
+    outline-offset: 2px;
+}
+.vidora-frame-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    background: #000000;
+}
+.vidora-frame-wrap iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+.vidora-telemetry {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.55rem 0.65rem;
+    padding: 0.45rem 0.9rem;
+    border-top: 1px solid var(--vp-line, #30363D);
+    background: var(--vp-surface-2, #1F242C);
+    font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--vp-muted, #8B949E);
+}
+.vidora-status-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+.vidora-controls {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+.vidora-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--vp-ink, #F0F6FC);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+.vidora-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--vp-accent, #D29922);
+    display: inline-block;
+    transition: background-color 150ms ease;
+}
+.vidora-saved {
+    font-size: 0.68rem;
+    color: var(--vp-pos, #3FB950);
+    opacity: 0;
+    transition: opacity 200ms ease;
+}
+@media (max-width: 768px) {
+    .vidora-shell {
+        height: auto !important;
+        border-radius: 6px;
+    }
+    .vidora-frame-wrap {
+        flex: none;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        min-height: 215px;
+        max-height: 62vh;
+    }
+    .vidora-topbar, .vidora-telemetry {
+        padding: 0.45rem 0.65rem;
+    }
+    .vidora-topbar-title {
+        font-size: 0.82rem;
+    }
+    .vidora-controls {
+        width: 100%;
+        justify-content: flex-start;
+    }
+    .vidora-btn {
+        min-height: 36px;
+        padding: 0.3rem 0.6rem;
+    }
+}
+@media (pointer: coarse) {
+    .vidora-btn {
+        min-height: 40px;
+        padding: 0.35rem 0.65rem;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .vidora-dot, .vidora-saved, .vidora-btn { transition: none; }
+}
+"""
+
+_STREAM_PLAYER_JS = """
+export default function(component) {
+    const { data, parentElement, setStateValue } = component;
+    const shell = parentElement.getElementById('vidora-shell');
+    const titleEl = parentElement.getElementById('vp-title');
+    const badgeEl = parentElement.getElementById('vp-badge');
+    const frameEl = parentElement.getElementById('vidora-iframe');
+    const controlsEl = parentElement.getElementById('vp-controls');
+    const noPopupBtn = parentElement.getElementById('vidora-nopopup-btn');
+    if (!shell || !frameEl) return;
+
+    const cfg = data || {};
+    if (cfg.tokens) {
+        const t = cfg.tokens;
+        if (t.surface) shell.style.setProperty('--vp-surface', t.surface);
+        if (t.surface_2) shell.style.setProperty('--vp-surface-2', t.surface_2);
+        if (t.ink) shell.style.setProperty('--vp-ink', t.ink);
+        if (t.muted) shell.style.setProperty('--vp-muted', t.muted);
+        if (t.line) shell.style.setProperty('--vp-line', t.line);
+        if (t.accent) shell.style.setProperty('--vp-accent', t.accent);
+        if (t.pos) shell.style.setProperty('--vp-pos', t.pos);
+    }
+    if (cfg.height) shell.style.setProperty('--vp-height', `${cfg.height}px`);
+    if (titleEl) titleEl.textContent = cfg.title || 'Screening Room';
+    if (badgeEl) badgeEl.textContent = cfg.badge || '';
+    if (controlsEl) controlsEl.style.display = cfg.is_vidsrc ? 'inline-flex' : 'none';
+    if (noPopupBtn) noPopupBtn.style.display = (cfg.is_vidsrc && cfg.can_switch_vidora) ? 'inline-block' : 'none';
+
+    if (cfg.sandbox) {
+        if (frameEl.getAttribute('sandbox') !== cfg.sandbox) {
+            frameEl.setAttribute('sandbox', cfg.sandbox);
+        }
+    } else if (frameEl.hasAttribute('sandbox')) {
+        frameEl.removeAttribute('sandbox');
+    }
+
+    if (cfg.url && frameEl.dataset.loadedUrl !== cfg.url) {
+        frameEl.dataset.loadedUrl = cfg.url;
+        frameEl.title = cfg.title || 'Screening Room';
+        frameEl.src = cfg.url;
+    }
+
+    shell._streamCfg = cfg;
+
+    if (!shell.dataset.bound) {
+        shell.dataset.bound = '1';
+        let mutedState = false;
+        const rates = [1, 1.25, 1.5, 2, 0.75];
+        let rateIdx = 0;
+
+        const formatTime = (sec) => {
+            if (!isFinite(sec) || sec < 0) return '0:00';
+            const total = Math.floor(sec);
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+            const ss = String(s).padStart(2, '0');
+            return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+        };
+
+        const sendVidsrcCmd = (action, value) => {
+            if (!frameEl.contentWindow) return;
+            const msg = value !== undefined ? { player: true, action, value } : { player: true, action };
+            frameEl.contentWindow.postMessage(msg, '*');
+        };
+
+        parentElement.getElementById('vidora-nopopup-btn')?.addEventListener('click', () => {
+            if (typeof setStateValue === 'function') {
+                setStateValue('switch_to_vidora', Date.now());
+            }
+        });
+
+        parentElement.getElementById('vidora-reload-btn')?.addEventListener('click', () => {
+            const url = shell._streamCfg?.url;
+            if (url) frameEl.src = url;
+        });
+
+        parentElement.getElementById('vidora-fs-btn')?.addEventListener('click', () => {
+            if (document.fullscreenElement) {
+                document.exitFullscreen().catch(() => {});
+            } else if (shell.requestFullscreen) {
+                shell.requestFullscreen().catch(() => {});
+            }
+        });
+
+        parentElement.getElementById('vs-play')?.addEventListener('click', () => sendVidsrcCmd('play'));
+        parentElement.getElementById('vs-pause')?.addEventListener('click', () => sendVidsrcCmd('pause'));
+        parentElement.getElementById('vs-rew')?.addEventListener('click', () => sendVidsrcCmd('seek-10'));
+        parentElement.getElementById('vs-fwd')?.addEventListener('click', () => sendVidsrcCmd('seek+10'));
+        parentElement.getElementById('vs-mute')?.addEventListener('click', (e) => {
+            mutedState = !mutedState;
+            sendVidsrcCmd(mutedState ? 'mute' : 'unmute');
+            e.currentTarget.textContent = mutedState ? 'Unmute' : 'Mute';
+        });
+        parentElement.getElementById('vs-rate')?.addEventListener('click', (e) => {
+            rateIdx = (rateIdx + 1) % rates.length;
+            const r = rates[rateIdx];
+            sendVidsrcCmd('rate', r);
+            e.currentTarget.textContent = `${r}×`;
+        });
+
+        const updateTelemetry = (eventType, currentTime, duration) => {
+            const labelEl = parentElement.getElementById('vidora-event-label');
+            const timeEl = parentElement.getElementById('vidora-time-label');
+            const dotEl = parentElement.getElementById('vidora-dot');
+            const playBtn = parentElement.getElementById('vs-play');
+            const pauseBtn = parentElement.getElementById('vs-pause');
+
+            if (labelEl) labelEl.textContent = eventType;
+            if (timeEl) {
+                if (duration > 0) {
+                    const pct = Math.min(100, Math.round((currentTime / duration) * 100));
+                    timeEl.textContent = `${formatTime(currentTime)} / ${formatTime(duration)} (${pct}%)`;
+                } else {
+                    timeEl.textContent = `${formatTime(currentTime)}`;
+                }
+            }
+            const isActive = eventType === 'PLAY' || eventType === 'PLAYING' || eventType === 'TIMEUPDATE';
+            if (dotEl) {
+                const t = (shell._streamCfg && shell._streamCfg.tokens) || {};
+                dotEl.style.background = isActive ? (t.pos || '#3FB950') : (t.accent || '#D29922');
+            }
+            if (playBtn && pauseBtn) {
+                playBtn.style.display = isActive ? 'none' : '';
+                pauseBtn.style.display = isActive ? '' : 'none';
+            }
+        };
+
+        const saveUnifiedProgress = (entry) => {
+            try {
+                const raw = localStorage.getItem('vidoraProgress');
+                const store = raw ? (JSON.parse(raw) || {}) : {};
+                store[String(entry.id)] = entry;
+                localStorage.setItem('vidoraProgress', JSON.stringify(store));
+                const savedEl = parentElement.getElementById('vidora-saved-badge');
+                if (savedEl) savedEl.style.opacity = '1';
+            } catch (err) {}
+        };
+
+        const isAllowedStreamOrigin = (origin) => {
+            try {
+                const u = new URL(origin);
+                if (u.protocol !== 'https:') return false;
+                return u.hostname === 'vidora.ac'
+                    || u.hostname === 'vidsrc.sh'
+                    || u.hostname.endsWith('.vidsrc.sh');
+            } catch (e) {
+                return false;
+            }
+        };
+
+        const onMsg = (event) => {
+            if (!event.origin || !isAllowedStreamOrigin(event.origin)) return;
+
+            if (event.data?.type === 'MEDIA_DATA') {
+                try {
+                    const mediaData = event.data.data;
+                    localStorage.setItem('vidoraProgress', JSON.stringify(mediaData));
+                    const savedEl = parentElement.getElementById('vidora-saved-badge');
+                    if (savedEl) savedEl.style.opacity = '1';
+                } catch (err) {}
+            }
+
+            if (event.data?.type === 'PLAYER_EVENT') {
+                const payload = event.data.data || {};
+                const curCfg = shell._streamCfg || {};
+                if (payload.player_status !== undefined || payload.player_info !== undefined) {
+                    const status = String(payload.player_status || 'event').toUpperCase();
+                    const progress = Number(payload.player_progress || 0);
+                    const duration = Number(payload.player_duration || 0);
+                    const info = payload.player_info || {};
+                    updateTelemetry(status, progress, duration);
+                    const mediaId = info.tmdb || info.imdb;
+                    if (mediaId && (status === 'PLAYING' || status === 'PAUSED' || status === 'SEEKED')) {
+                        saveUnifiedProgress({
+                            id: mediaId,
+                            type: info.mediaType || 'movie',
+                            title: curCfg.title || 'Screening Room',
+                            provider: curCfg.is_vidsrc ? 'vidsrc' : 'vidora',
+                            progress: { watched: progress, duration },
+                            last_season_watched: info.season || 1,
+                            last_episode_watched: info.episode || 1,
+                            last_updated: Date.now(),
+                        });
+                    }
+                    if (curCfg.autonext && status === 'COMPLETED' && info.mediaType === 'tv' && info.episode) {
+                        const rawNextId = String(info.tmdb || info.imdb || '').replace(/[^a-zA-Z0-9_-]/g, '');
+                        const nextSeason = Math.max(1, parseInt(info.season, 10) || 1);
+                        const nextEp = Math.max(1, (parseInt(info.episode, 10) || 1) + 1);
+                        if (rawNextId) {
+                            frameEl.src = `https://vidsrc.sh/embed/tv/${rawNextId}/${nextSeason}/${nextEp}?ds_lang=en&autonext=1`;
                         }
-                        st.rerun()
-                with w_col2:
-                    if st.button("Unmark", key=f"watched_rm_{m.get('movie_id', c_idx)}_{r_idx}_{c_idx}", use_container_width=True):
-                        unmark_movie_as_watched(m.get("movie_id"), title)
-                        st.rerun()
-                st.write("")
+                    }
+                    return;
+                }
+
+                const eventType = String(payload.event || 'event').toUpperCase();
+                const currentTime = Number(payload.currentTime || 0);
+                const duration = Number(payload.duration || 0);
+                updateTelemetry(eventType, currentTime, duration);
+            }
+        };
+
+        window.addEventListener('message', onMsg);
+        return () => window.removeEventListener('message', onMsg);
+    }
+}
+"""
+
+_STREAM_PLAYER_COMPONENT = None
+try:
+    if hasattr(st, "components") and hasattr(st.components, "v2"):
+        _STREAM_PLAYER_COMPONENT = st.components.v2.component(
+            "cinesense_stream_player",
+            html=_STREAM_PLAYER_HTML,
+            css=_STREAM_PLAYER_CSS,
+            js=_STREAM_PLAYER_JS,
+        )
+except Exception:
+    _STREAM_PLAYER_COMPONENT = None
+
+
+def render_stream_player(
+    embed_url: str,
+    title: str = "",
+    height: int = 600,
+    block_popups: bool = True,
+    provider: str = "VidSrc",
+    quality_badge: str = "",
+    autonext: bool = False,
+    can_switch_vidora: bool = True,
+    key: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Render an embedded streaming iframe (VidSrc or Vidora) directly in the page DOM
+    via st.components.v2 (no outer Streamlit sandbox iframe, avoiding VidSrc's sandbox rejection),
+    with trusted playback controls and unified progress/event tracking.
+    Returns "switch_to_vidora" if the user clicks the No-Popup (Vidora) button.
+    """
+    is_vidsrc = provider.strip().lower() == "vidsrc"
+    # VidSrc explicitly rejects any <iframe sandbox>; only sandbox Vidora when requested
+    use_sandbox = (not is_vidsrc) and bool(block_popups)
+
+    meta_parts = [provider]
+    if quality_badge:
+        meta_parts.append(quality_badge)
+    if use_sandbox:
+        meta_parts.append("Popups blocked")
+    badge_text = " · ".join(meta_parts)
+
+    sandbox_tokens = "allow-scripts allow-same-origin allow-forms allow-presentation" if use_sandbox else ""
+
+    if _STREAM_PLAYER_COMPONENT is not None:
+        comp_state = _STREAM_PLAYER_COMPONENT(
+            key=key or f"stream_player_{provider.lower()}",
+            data={
+                "url": embed_url,
+                "title": title or "Screening Room",
+                "badge": badge_text,
+                "height": height,
+                "is_vidsrc": is_vidsrc,
+                "can_switch_vidora": bool(can_switch_vidora),
+                "sandbox": sandbox_tokens,
+                "autonext": bool(autonext),
+                "tokens": get_current_theme_tokens(),
+            },
+            on_switch_to_vidora_change=lambda: None,
+        )
+        if comp_state is not None:
+            switched = (
+                comp_state.get("switch_to_vidora")
+                if isinstance(comp_state, dict)
+                else getattr(comp_state, "switch_to_vidora", None)
+            )
+            if switched:
+                return "switch_to_vidora"
+        return None
+
+    # Fallback if st.components.v2 is unavailable
+    safe_url = html.escape(embed_url, quote=True)
+    safe_title = html.escape(title or "Screening Room", quote=True)
+    sandbox_attr = f'sandbox="{sandbox_tokens}"' if use_sandbox else ""
+    render_html(
+        f"""
+        <div class="vidora-fallback-shell">
+            <iframe src="{safe_url}" title="{safe_title}" width="100%" height="100%" frameborder="0" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture" referrerpolicy="origin" {sandbox_attr}></iframe>
+        </div>
+        """
+    )
+    return None
 
 
 def render_vidora_player(
@@ -1508,268 +2147,26 @@ def render_vidora_player(
     title: str = "",
     height: int = 600,
     block_popups: bool = True,
+    key: Optional[str] = None,
 ) -> None:
-    """
-    Render an embedded Vidora streaming iframe with Criterion-inspired screening room framing,
-    optional strict sandbox popup/redirect blocking, and postMessage listeners for
-    MEDIA_DATA persistence and PLAYER_EVENT live telemetry.
-    """
-    tokens = get_current_theme_tokens()
-    safe_url = html.escape(embed_url, quote=True)
-    safe_title = html.escape(title or "Screening Room", quote=True)
-    sandbox_attr = (
-        'sandbox="allow-scripts allow-same-origin"'
-        if block_popups
-        else ""
+    """Backward-compatible wrapper for render_stream_player."""
+    render_stream_player(
+        embed_url,
+        title=title,
+        height=height,
+        block_popups=block_popups,
+        provider="Vidora",
+        key=key,
     )
-    topbar_badge = "Popups & redirects blocked" if block_popups else "Unsandboxed"
 
-    player_html = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-    <meta charset="utf-8" />
-    <style>
-        * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-        html, body {{
-            color-scheme: dark;
-            height: 100%;
-            overflow: hidden;
-            background: transparent;
-            font-family: 'Albert Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            color: {tokens['ink']};
-            touch-action: manipulation;
-        }}
-        .vidora-shell {{
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-            background: {tokens['surface']};
-            border: 1px solid {tokens['line']};
-            border-radius: 8px;
-            overflow: hidden;
-        }}
-        .vidora-topbar {{
-            flex-shrink: 0;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.75rem;
-            padding: 0.55rem 0.9rem;
-            background: {tokens['surface']};
-            border-bottom: 1px solid {tokens['line']};
-        }}
-        .vidora-topbar-title {{
-            flex: 1;
-            min-width: 0;
-            font-size: 0.88rem;
-            font-weight: 600;
-            color: {tokens['ink']};
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }}
-        .vidora-topbar-actions {{
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            flex-shrink: 0;
-        }}
-        .vidora-topbar-meta {{
-            font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-            font-size: 0.68rem;
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
-            color: {tokens['muted']};
-            flex-shrink: 0;
-        }}
-        .vidora-btn {{
-            background: {tokens['surface_2']};
-            border: 1px solid {tokens['line']};
-            color: {tokens['ink']};
-            font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-            font-size: 0.68rem;
-            padding: 0.22rem 0.55rem;
-            border-radius: 4px;
-            cursor: pointer;
-            transition: border-color 150ms ease, color 150ms ease;
-        }}
-        .vidora-btn:hover {{
-            border-color: {tokens['accent']};
-            color: {tokens['accent']};
-        }}
-        .vidora-btn:focus-visible {{
-            outline: 2px solid {tokens['accent']};
-            outline-offset: 2px;
-        }}
-        .vidora-frame-wrap {{
-            position: relative;
-            flex: 1;
-            min-height: 0;
-            width: 100%;
-            background: #000000;
-        }}
-        .vidora-frame-wrap iframe {{
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            border: 0;
-        }}
-        .vidora-telemetry {{
-            flex-shrink: 0;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.75rem;
-            padding: 0.5rem 0.9rem;
-            border-top: 1px solid {tokens['line']};
-            background: {tokens['surface_2']};
-            font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-            font-size: 0.73rem;
-            font-variant-numeric: tabular-nums;
-            color: {tokens['muted']};
-        }}
-        .vidora-status-group {{
-            display: inline-flex;
-            align-items: center;
-            gap: 0.75rem;
-        }}
-        .vidora-status-pill {{
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-            color: {tokens['ink']};
-            font-weight: 600;
-            letter-spacing: 0.04em;
-        }}
-        .vidora-dot {{
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            background: {tokens['accent']};
-            display: inline-block;
-            transition: background-color 150ms ease;
-        }}
-        .vidora-saved {{
-            font-size: 0.68rem;
-            color: {tokens['pos']};
-            opacity: 0;
-            transition: opacity 200ms ease;
-        }}
-        @media (prefers-reduced-motion: reduce) {{
-            .vidora-dot, .vidora-saved {{ transition: none; }}
-        }}
-    </style>
-    </head>
-    <body>
-        <div class="vidora-shell" id="vidora-shell">
-            <div class="vidora-topbar">
-                <span class="vidora-topbar-title">{safe_title}</span>
-                <div class="vidora-topbar-actions">
-                    <span class="vidora-topbar-meta">{topbar_badge}</span>
-                    <button type="button" class="vidora-btn" id="vidora-reload-btn" title="Reload stream if an ad hijacks the frame">Reload</button>
-                    <button type="button" class="vidora-btn" id="vidora-fs-btn" title="Toggle fullscreen safely without player ad overlays">Fullscreen</button>
-                </div>
-            </div>
-            <div class="vidora-frame-wrap">
-                <iframe
-                    id="vidora-iframe"
-                    src="{safe_url}"
-                    title="{safe_title}"
-                    frameborder="0"
-                    allowfullscreen
-                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                    referrerpolicy="origin"
-                    {sandbox_attr}
-                ></iframe>
-            </div>
-            <div class="vidora-telemetry" aria-live="polite">
-                <span class="vidora-status-group">
-                    <span class="vidora-status-pill">
-                        <span class="vidora-dot" id="vidora-dot" aria-hidden="true"></span>
-                        <span id="vidora-event-label">READY</span>
-                    </span>
-                    <span class="vidora-saved" id="vidora-saved-badge">Progress saved</span>
-                </span>
-                <span id="vidora-time-label">0:00</span>
-            </div>
-        </div>
-        <script>
-            function formatTime(sec) {{
-                if (!isFinite(sec) || sec < 0) return '0:00';
-                const total = Math.floor(sec);
-                const h = Math.floor(total / 3600);
-                const m = Math.floor((total % 3600) / 60);
-                const s = total % 60;
-                const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
-                const ss = String(s).padStart(2, '0');
-                return h > 0 ? `${{h}}:${{mm}}:${{ss}}` : `${{mm}}:${{ss}}`;
-            }}
 
-            document.getElementById('vidora-reload-btn')?.addEventListener('click', () => {{
-                const frame = document.getElementById('vidora-iframe');
-                if (frame) frame.src = "{safe_url}";
-            }});
-
-            document.getElementById('vidora-fs-btn')?.addEventListener('click', () => {{
-                const shell = document.getElementById('vidora-shell');
-                if (!shell) return;
-                if (document.fullscreenElement) {{
-                    document.exitFullscreen().catch(() => {{}});
-                }} else if (shell.requestFullscreen) {{
-                    shell.requestFullscreen().catch(() => {{}});
-                }}
-            }});
-
-            window.addEventListener('message', (event) => {{
-                if (event.origin !== 'https://vidora.ac') return;
-                if (event.data?.type === 'MEDIA_DATA') {{
-                    try {{
-                        const mediaData = event.data.data;
-                        localStorage.setItem('vidoraProgress', JSON.stringify(mediaData));
-                        const savedEl = document.getElementById('vidora-saved-badge');
-                        if (savedEl) {{
-                            savedEl.style.opacity = '1';
-                        }}
-                    }} catch (err) {{}}
-                }}
-                if (event.data?.type === 'PLAYER_EVENT') {{
-                    const payload = event.data.data || {{}};
-                    const eventType = String(payload.event || 'event').toUpperCase();
-                    const currentTime = Number(payload.currentTime || 0);
-                    const duration = Number(payload.duration || 0);
-                    const labelEl = document.getElementById('vidora-event-label');
-                    const timeEl = document.getElementById('vidora-time-label');
-                    const dotEl = document.getElementById('vidora-dot');
-                    if (labelEl) labelEl.textContent = eventType;
-                    if (timeEl) {{
-                        if (duration > 0) {{
-                            const pct = Math.min(100, Math.round((currentTime / duration) * 100));
-                            timeEl.textContent = `${{formatTime(currentTime)}} / ${{formatTime(duration)}} (${{pct}}%)`;
-                        }} else {{
-                            timeEl.textContent = `${{formatTime(currentTime)}}`;
-                        }}
-                    }}
-                    if (dotEl) {{
-                        dotEl.style.background = eventType === 'PLAY' || eventType === 'TIMEUPDATE'
-                            ? '{tokens['pos']}'
-                            : '{tokens['accent']}';
-                    }}
-                }}
-            }});
-        </script>
-    </body>
-    </html>
+def render_vidora_continue_watching(height: int = 245) -> None:
     """
-    st_components.html(player_html, height=height, scrolling=False)
-
-
-def render_vidora_continue_watching(height: int = 210) -> None:
-    """
-    Render a browser-persisted 'Continue Watching' list backed by localStorage['vidoraProgress'].
+    Render a browser-persisted 'Continue Watching' list backed by localStorage['vidoraProgress']
+    for both VidSrc and Vidora sessions.
     """
     tokens = get_current_theme_tokens()
+    scheme = "light" if st.session_state.get("theme_mode", "dark") == "light" else "dark"
     accent_hex = tokens["accent"].lstrip("#")
     sec_hex = tokens["surface_2"].lstrip("#")
     icon_hex = tokens["ink"].lstrip("#")
@@ -1779,12 +2176,15 @@ def render_vidora_continue_watching(height: int = 210) -> None:
     <html>
     <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
         * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-        body {{
+        html, body {{
+            color-scheme: {scheme};
             background: transparent;
             font-family: 'Albert Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             color: {tokens['ink']};
+            touch-action: manipulation;
         }}
         .cw-container {{
             background: {tokens['surface']};
@@ -1795,8 +2195,9 @@ def render_vidora_continue_watching(height: int = 210) -> None:
         .cw-header {{
             display: flex;
             justify-content: space-between;
-            align-items: baseline;
-            gap: 0.75rem;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.5rem 0.75rem;
             margin-bottom: 0.75rem;
         }}
         .cw-heading-group {{
@@ -1821,10 +2222,12 @@ def render_vidora_continue_watching(height: int = 210) -> None:
             background: transparent;
             border: 1px solid {tokens['line']};
             color: {tokens['muted']};
-            font-size: 0.72rem;
-            padding: 0.25rem 0.6rem;
+            font-size: 0.74rem;
+            padding: 0.35rem 0.68rem;
+            min-height: 36px;
             border-radius: 4px;
             cursor: pointer;
+            touch-action: manipulation;
             transition: border-color 150ms ease, color 150ms ease;
         }}
         .cw-clear:hover {{
@@ -1843,7 +2246,7 @@ def render_vidora_continue_watching(height: int = 210) -> None:
         }}
         .cw-list {{
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
             gap: 0.7rem;
         }}
         .cw-item {{
@@ -1866,6 +2269,7 @@ def render_vidora_continue_watching(height: int = 210) -> None:
         .cw-item-meta {{
             font-family: 'IBM Plex Mono', monospace;
             font-size: 0.71rem;
+            font-variant-numeric: tabular-nums;
             color: {tokens['muted']};
             display: flex;
             justify-content: space-between;
@@ -1906,7 +2310,7 @@ def render_vidora_continue_watching(height: int = 210) -> None:
                 </div>
                 <button class="cw-clear" id="cw-clear-btn" type="button">Clear history</button>
             </div>
-            <div id="cw-root"></div>
+            <div id="cw-root" aria-live="polite"></div>
         </div>
         <script>
             function renderContinueWatching() {{
@@ -1933,16 +2337,29 @@ def render_vidora_continue_watching(height: int = 210) -> None:
                 const list = document.createElement('div');
                 list.className = 'cw-list';
                 entries.slice(0, 6).forEach((item) => {{
+                    const safeId = String(item?.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+                    if (!safeId) return;
                     const watched = Number(item?.progress?.watched || 0);
                     const duration = Number(item?.progress?.duration || 0);
                     const pct = duration > 0 ? Math.min(100, Math.round((watched / duration) * 100)) : 0;
                     const startSec = Math.max(0, Math.floor(watched));
                     const isTv = item.type === 'tv';
-                    const epTag = isTv ? `S${{item.last_season_watched || 1}} · E${{item.last_episode_watched || 1}}` : 'FILM';
-                    const baseHref = isTv
-                        ? `https://vidora.ac/tv/${{item.id}}/${{item.last_season_watched || 1}}/${{item.last_episode_watched || 1}}`
-                        : `https://vidora.ac/movie/${{item.id}}`;
-                    const resumeHref = `${{baseHref}}?primaryColor={accent_hex}&secondaryColor={sec_hex}&iconColor={icon_hex}&startAt=${{startSec}}`;
+                    const safeSeason = Math.max(1, parseInt(item.last_season_watched, 10) || 1);
+                    const safeEp = Math.max(1, parseInt(item.last_episode_watched, 10) || 1);
+                    const epTag = isTv ? `S${{safeSeason}} · E${{safeEp}}` : 'FILM';
+                    const useVidsrc = item.provider === 'vidsrc';
+                    let resumeHref = '';
+                    if (useVidsrc) {{
+                        const baseVs = isTv
+                            ? `https://vidsrc.sh/embed/tv/${{safeId}}/${{safeSeason}}/${{safeEp}}`
+                            : `https://vidsrc.sh/embed/movie/${{safeId}}`;
+                        resumeHref = `${{baseVs}}?ds_lang=en&startAt=${{startSec}}`;
+                    }} else {{
+                        const baseVo = isTv
+                            ? `https://vidora.ac/tv/${{safeId}}/${{safeSeason}}/${{safeEp}}`
+                            : `https://vidora.ac/movie/${{safeId}}`;
+                        resumeHref = `${{baseVo}}?primaryColor={accent_hex}&secondaryColor={sec_hex}&iconColor={icon_hex}&startAt=${{startSec}}`;
+                    }}
 
                     const card = document.createElement('div');
                     card.className = 'cw-item';
@@ -1952,7 +2369,7 @@ def render_vidora_continue_watching(height: int = 210) -> None:
                         <div class="cw-bar-bg"><div class="cw-bar-fill" style="width:${{pct}}%"></div></div>
                         <a class="cw-resume" href="${{resumeHref}}" target="_blank" rel="noopener noreferrer">Resume at ${{Math.floor(startSec / 60)}}m ${{startSec % 60}}s</a>
                     `;
-                    card.querySelector('.cw-item-title').textContent = item.title || `TMDB #${{item.id}}`;
+                    card.querySelector('.cw-item-title').textContent = item.title || `ID #${{safeId}}`;
                     list.appendChild(card);
                 }});
                 root.innerHTML = '';
@@ -1968,7 +2385,729 @@ def render_vidora_continue_watching(height: int = 210) -> None:
     </body>
     </html>
     """
-    st_components.html(cw_html, height=height, scrolling=True)
+    st.iframe(cw_html, height="content", alt="Continue Watching")
+
+
+def scroll_to_element(element_id: str) -> None:
+    """Smoothly scroll the parent Streamlit document to an anchor element, respecting reduced motion."""
+    safe_id = html.escape(element_id, quote=True)
+    st.iframe(
+        f"""
+        <script>
+            setTimeout(() => {{
+                try {{
+                    const target = window.parent.document.getElementById("{safe_id}");
+                    if (!target) return;
+                    const reduced = window.parent.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    target.scrollIntoView({{ behavior: reduced ? 'auto' : 'smooth', block: 'center' }});
+                }} catch (e) {{}}
+            }}, 120);
+        </script>
+        """,
+        height=1,
+        width=1,
+    )
+
+
+_TMDB_LIVE_SEARCH_HTML = """
+<div class="cs-search-shell" id="cs-shell">
+    <span class="cs-search-icon" aria-hidden="true">⌕</span>
+    <input
+        id="cs-q"
+        class="cs-search-input"
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="Search TMDB movies"
+    />
+    <button id="cs-clear" class="cs-search-clear" type="button" aria-label="Clear search">✕</button>
+</div>
+"""
+
+_TMDB_LIVE_SEARCH_CSS = """
+.cs-search-shell {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    background: var(--cs-surface, #161B22);
+    border: 1px solid var(--cs-line, #30363D);
+    border-radius: 8px;
+    padding: 0.55rem 0.85rem;
+    min-height: 44px;
+    transition: border-color 150ms ease;
+    font-family: 'Albert Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    touch-action: manipulation;
+}
+.cs-search-shell:focus-within {
+    border-color: var(--cs-accent, #D29922);
+}
+.cs-search-icon {
+    color: var(--cs-muted, #8B949E);
+    font-size: 1rem;
+    flex-shrink: 0;
+    user-select: none;
+}
+.cs-search-input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: 0;
+    color: var(--cs-ink, #F0F6FC);
+    font-family: inherit;
+    font-size: max(16px, 0.95rem);
+    outline: none;
+}
+.cs-search-input::placeholder {
+    color: var(--cs-muted, #8B949E);
+}
+.cs-search-clear {
+    background: transparent;
+    border: 0;
+    color: var(--cs-muted, #8B949E);
+    font-size: 0.9rem;
+    cursor: pointer;
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 4px;
+    padding: 0.25rem 0.45rem;
+    touch-action: manipulation;
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+.cs-search-clear:hover {
+    color: var(--cs-ink, #F0F6FC);
+}
+.cs-search-clear:focus-visible {
+    outline: 2px solid var(--cs-accent, #D29922);
+    outline-offset: 2px;
+}
+@media (pointer: coarse) {
+    .cs-search-clear { min-width: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cs-search-shell { transition: none; }
+}
+"""
+
+_TMDB_LIVE_SEARCH_JS = """
+export default function(component) {
+    const { data, parentElement, setStateValue } = component;
+    const shellEl = parentElement.getElementById('cs-shell');
+    const inputEl = parentElement.getElementById('cs-q');
+    const clearEl = parentElement.getElementById('cs-clear');
+    if (!inputEl || !clearEl) return;
+
+    if (shellEl && data && data.tokens) {
+        const t = data.tokens;
+        if (t.surface) shellEl.style.setProperty('--cs-surface', t.surface);
+        if (t.line) shellEl.style.setProperty('--cs-line', t.line);
+        if (t.ink) shellEl.style.setProperty('--cs-ink', t.ink);
+        if (t.muted) shellEl.style.setProperty('--cs-muted', t.muted);
+        if (t.accent) shellEl.style.setProperty('--cs-accent', t.accent);
+    }
+
+    if (data && data.placeholder) {
+        inputEl.placeholder = data.placeholder;
+    }
+
+    if (!inputEl.dataset.bound) {
+        inputEl.dataset.bound = '1';
+        let timer = null;
+
+        const syncClear = () => {
+            clearEl.style.display = inputEl.value.trim() ? 'inline-block' : 'none';
+        };
+
+        inputEl.addEventListener('input', () => {
+            syncClear();
+            if (timer) clearTimeout(timer);
+            const val = inputEl.value;
+            timer = setTimeout(() => {
+                setStateValue('query', val);
+            }, 220);
+        });
+
+        inputEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (timer) clearTimeout(timer);
+                setStateValue('query', inputEl.value);
+            } else if (e.key === 'Escape') {
+                inputEl.value = '';
+                syncClear();
+                if (timer) clearTimeout(timer);
+                setStateValue('query', '');
+            }
+        });
+
+        clearEl.addEventListener('click', () => {
+            inputEl.value = '';
+            syncClear();
+            if (timer) clearTimeout(timer);
+            setStateValue('query', '');
+            inputEl.focus();
+        });
+    }
+}
+"""
+
+_TMDB_LIVE_SEARCH_COMPONENT = None
+try:
+    if hasattr(st, "components") and hasattr(st.components, "v2"):
+        _TMDB_LIVE_SEARCH_COMPONENT = st.components.v2.component(
+            "cinesense_tmdb_live_search",
+            html=_TMDB_LIVE_SEARCH_HTML,
+            css=_TMDB_LIVE_SEARCH_CSS,
+            js=_TMDB_LIVE_SEARCH_JS,
+        )
+except Exception:
+    _TMDB_LIVE_SEARCH_COMPONENT = None
+
+
+@st.fragment
+def render_tmdb_live_search(
+    api_key: Optional[str],
+    key_prefix: str = "home",
+    on_select_target: str = "movies",
+    placeholder: str = "Search TMDB movies as you type (e.g. Inception, Incepton, Jawan)…",
+) -> None:
+    """
+    Search-as-You-Type live TMDB database autocomplete using st.components.v2 + @st.fragment.
+    Queries TMDB /search/movie on every debounced keystroke (with fuzzy typo fallback),
+    keeping focus in the input while dynamically updating movie thumbnails and titles.
+    """
+    if not api_key or _TMDB_LIVE_SEARCH_COMPONENT is None:
+        return
+
+    from services.tmdb_service import (
+        fetch_movie_details,
+        get_similar_movie_suggestions,
+        normalize_and_classify_movie,
+        search_tmdb_movies,
+    )
+
+    res = _TMDB_LIVE_SEARCH_COMPONENT(
+        key=f"{key_prefix}_tmdb_v2_search",
+        data={
+            "placeholder": placeholder,
+            "tokens": get_current_theme_tokens(),
+        },
+        on_query_change=lambda: None,
+    )
+    raw_query = ""
+    if isinstance(res, dict):
+        raw_query = res.get("query") or ""
+    elif res is not None:
+        raw_query = getattr(res, "query", "") or ""
+    query = str(raw_query).strip()
+
+    if len(query) < 2:
+        return
+
+    raw_hits = search_tmdb_movies(query, api_key)
+    movies: List[Dict[str, Any]] = [normalize_and_classify_movie(item) for item in raw_hits[:8]]
+
+    # Fuzzy / similar-title fallback when TMDB exact search is sparse (e.g. typos)
+    if len(movies) < 3:
+        sugs = get_similar_movie_suggestions(query, api_key, limit=6)
+        seen_ids = {m.get("id") for m in movies if m.get("id")}
+        for s in sugs:
+            sid = s.get("id")
+            if sid and sid not in seen_ids:
+                details = fetch_movie_details(sid, api_key)
+                if details:
+                    movies.append(normalize_and_classify_movie(details, details=details))
+                    seen_ids.add(sid)
+            if len(movies) >= 8:
+                break
+
+    if not movies:
+        render_empty_state(
+            "No matching TMDB films",
+            f"No titles matched “{query}” in TMDB. Try another spelling or keyword.",
+        )
+        return
+
+    st.markdown(
+        f'<div style="font-family:var(--font-mono); font-size:0.72rem; text-transform:uppercase; '
+        f'letter-spacing:0.05em; color:var(--muted); margin:0.4rem 0 0.35rem 0;">'
+        f'Live TMDB matches for “{html.escape(query)}” ({len(movies)})'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+    rows_html: List[str] = []
+    for movie in movies[:8]:
+        m_title = movie.get("title", "Untitled")
+        m_year = movie.get("release_year") or "N/A"
+        m_score = movie.get("audience_score", 0.0)
+        m_poster = movie.get("poster_url", "")
+        m_genres = ", ".join(movie.get("genres", [])[:2])
+        m_id = movie.get("id")
+        m_href = f"?tab=Movies&movie={m_id}" if m_id else "?tab=Movies"
+        thumb_el = (
+            f'<img src="{m_poster}" class="cinesense-ac-thumb" alt="" width="34" height="50" loading="lazy" />'
+            if m_poster
+            else '<div class="cinesense-ac-thumb-empty">Film</div>'
+        )
+        genres_span = f'<span>{html.escape(m_genres)}</span>' if m_genres else ""
+        rows_html.append(
+            f'<a href="{m_href}" target="_self" class="cinesense-ac-row" aria-label="{html.escape(m_title, quote=True)} ({m_year})">'
+            f'{thumb_el}'
+            f'<div class="cinesense-ac-main">'
+            f'<div class="cinesense-ac-title">{html.escape(m_title)}</div>'
+            f'<div class="cinesense-ac-meta">'
+            f'<span>{m_year}</span>'
+            f'<span><span style="color:var(--accent);">★</span> {m_score:.1f}</span>'
+            f'{genres_span}'
+            f'</div>'
+            f'</div>'
+            f'</a>'
+        )
+
+    render_html(f'<div class="cinesense-ac-list" role="listbox">{"".join(rows_html)}</div>')
+
+
+def render_more_like_this_section(
+    target_movie: Optional[Dict[str, Any]],
+    candidate_pool: Optional[List[Dict[str, Any]]] = None,
+    api_key: Optional[str] = None,
+    limit: int = 6,
+) -> None:
+    """
+    Render a 'More Like This' content-based / item-to-item similarity shelf directly below
+    the active movie or player, reacting to what the user is watching or inspecting right now.
+    """
+    if not target_movie or not target_movie.get("title"):
+        return
+
+    from services.recommendation_service import get_content_based_recommendations
+
+    recs = get_content_based_recommendations(
+        target_movie,
+        candidate_pool=candidate_pool,
+        api_key=api_key,
+        limit=limit,
+    )
+    if not recs:
+        return
+
+    target_title = html.escape(str(target_movie.get("title", "this film")))
+    st.markdown(
+        f'<div class="cinesense-section-title" style="margin-top:0.25rem; margin-bottom:0.2rem;">'
+        f'More Like This'
+        f'</div>'
+        f'<p style="font-family:var(--font-body); font-size:0.84rem; color:var(--muted); margin-bottom:0.85rem;">'
+        f'Item-to-item content similarity for <strong style="color:var(--ink);">{target_title}</strong> '
+        f'— matched by shared genres, plot overview, and themes.'
+        f'</p>',
+        unsafe_allow_html=True,
+    )
+
+    def _build_rec_card(rec: Dict[str, Any]) -> str:
+        r_year = rec.get("release_year") or (rec.get("release_date") or "")[:4] or "N/A"
+        r_sim = rec.get("similarity_pct", 0)
+        r_reason = html.escape(str(rec.get("match_reason", "Similar themes")))
+        meta_block = (
+            f'<div style="display:flex; flex-direction:column; align-items:flex-start; gap:0.15rem; width:100%;">'
+            f'<span style="font-family:var(--font-mono); font-size:0.68rem; color:var(--accent); font-weight:600; font-variant-numeric:tabular-nums;">{r_sim}% match</span>'
+            f'<span style="font-size:0.7rem; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">{r_reason}</span>'
+            f'</div>'
+        )
+        return render_movie_poster_card_html(
+            rec,
+            meta_left_html=meta_block,
+            hover_sub_text=f"{r_year} · {r_sim}% match",
+            card_style="margin-bottom:0.25rem;",
+        )
+
+    render_responsive_poster_grid(recs, cols=6, card_builder=_build_rec_card)
+
+
+def render_ott_autocomplete_search(
+    catalog: List[Dict[str, Any]],
+    placeholder: str = "Instant search: type a movie title or genre (e.g. Inception, Incepton, Action)…",
+    height: int = 330,
+) -> None:
+    """
+    Render an OTT-style Search-as-You-Type predictive autocomplete bar:
+    - Prefix matching on title and genres
+    - Fuzzy Levenshtein typo tolerance (e.g. 'Incepton' -> 'Inception')
+    - Instant thumbnail + metadata cards on every keystroke
+    - 1-click navigation to ?tab=Movies&movie={id}
+    """
+    tokens = get_current_theme_tokens()
+    safe_placeholder = html.escape(placeholder, quote=True)
+    catalog_json = json.dumps(catalog or []).replace("</", "<\\/")
+
+    ac_html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+        * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+        html, body {{
+            color-scheme: dark;
+            background: transparent;
+            font-family: 'Albert Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            color: {tokens['ink']};
+            touch-action: manipulation;
+        }}
+        .ac-wrap {{
+            background: {tokens['surface']};
+            border: 1px solid {tokens['line']};
+            border-radius: 8px;
+            padding: 0.75rem 0.9rem;
+        }}
+        .ac-input-row {{
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            background: {tokens['surface_2']};
+            border: 1px solid {tokens['line']};
+            border-radius: 6px;
+            padding: 0.5rem 0.75rem;
+            transition: border-color 150ms ease;
+        }}
+        .ac-input-row:focus-within {{
+            border-color: {tokens['accent']};
+        }}
+        .ac-icon {{
+            color: {tokens['muted']};
+            font-size: 0.9rem;
+            flex-shrink: 0;
+            user-select: none;
+        }}
+        .ac-input {{
+            flex: 1;
+            min-width: 0;
+            background: transparent;
+            border: 0;
+            color: {tokens['ink']};
+            font-family: inherit;
+            font-size: max(16px, 0.92rem);
+            outline: none;
+        }}
+        .ac-input::placeholder {{
+            color: {tokens['muted']};
+        }}
+        .ac-clear {{
+            background: transparent;
+            border: 0;
+            color: {tokens['muted']};
+            font-size: 0.85rem;
+            cursor: pointer;
+            padding: 0.1rem 0.35rem;
+            display: none;
+        }}
+        .ac-clear:hover {{
+            color: {tokens['ink']};
+        }}
+        .ac-clear:focus-visible {{
+            outline: 2px solid {tokens['accent']};
+            outline-offset: 2px;
+        }}
+        .ac-meta-bar {{
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-family: 'IBM Plex Mono', ui-monospace, monospace;
+            font-size: 0.7rem;
+            color: {tokens['muted']};
+            margin-top: 0.45rem;
+            letter-spacing: 0.03em;
+        }}
+        .ac-grid {{
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(min(225px, 100%), 1fr));
+            gap: 0.55rem;
+            margin-top: 0.65rem;
+            max-height: 215px;
+            overflow-y: auto;
+            padding-right: 2px;
+        }}
+        .ac-card {{
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            background: {tokens['surface_2']};
+            border: 1px solid {tokens['line']};
+            border-radius: 6px;
+            padding: 0.45rem 0.55rem;
+            text-decoration: none;
+            color: {tokens['ink']};
+            cursor: pointer;
+            transition: border-color 150ms ease, background-color 150ms ease;
+        }}
+        .ac-card:hover, .ac-card.ac-active {{
+            border-color: {tokens['accent']};
+            background: {tokens['surface']};
+        }}
+        .ac-card:focus-visible {{
+            outline: 2px solid {tokens['accent']};
+            outline-offset: 2px;
+        }}
+        .ac-thumb {{
+            width: 38px;
+            height: 56px;
+            border-radius: 4px;
+            object-fit: cover;
+            background: {tokens['bg']};
+            flex-shrink: 0;
+        }}
+        .ac-thumb-empty {{
+            width: 38px;
+            height: 56px;
+            border-radius: 4px;
+            background: {tokens['bg']};
+            border: 1px solid {tokens['line']};
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.65rem;
+            color: {tokens['muted']};
+            flex-shrink: 0;
+        }}
+        .ac-info {{
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.18rem;
+        }}
+        .ac-title {{
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: {tokens['ink']};
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }}
+        .ac-sub {{
+            font-family: 'IBM Plex Mono', ui-monospace, monospace;
+            font-size: 0.7rem;
+            font-variant-numeric: tabular-nums;
+            color: {tokens['muted']};
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }}
+        .ac-badge {{
+            font-size: 0.64rem;
+            padding: 1px 5px;
+            border-radius: 3px;
+            background: rgba(210, 153, 34, 0.14);
+            color: {tokens['accent']};
+            border: 1px solid rgba(210, 153, 34, 0.3);
+        }}
+        .ac-empty {{
+            font-size: 0.82rem;
+            color: {tokens['muted']};
+            margin-top: 0.6rem;
+        }}
+        @media (prefers-reduced-motion: reduce) {{
+            .ac-input-row, .ac-card {{ transition: none; }}
+        }}
+    </style>
+    </head>
+    <body>
+        <div class="ac-wrap">
+            <div class="ac-input-row">
+                <span class="ac-icon" aria-hidden="true">⌕</span>
+                <input
+                    id="ac-input"
+                    class="ac-input"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="{safe_placeholder}"
+                    aria-label="Instant predictive movie search"
+                    role="combobox"
+                    aria-expanded="false"
+                    aria-controls="ac-results"
+                />
+                <button id="ac-clear" class="ac-clear" type="button" aria-label="Clear instant search">✕</button>
+            </div>
+            <div class="ac-meta-bar" aria-live="polite">
+                <span id="ac-status">Instant predictive search · {len(catalog or [])} indexed titles</span>
+                <span>Prefix &amp; fuzzy typo match</span>
+            </div>
+            <div id="ac-results" role="listbox"></div>
+        </div>
+        <script>
+            const CATALOG = {catalog_json};
+            const inputEl = document.getElementById('ac-input');
+            const clearEl = document.getElementById('ac-clear');
+            const resultsEl = document.getElementById('ac-results');
+            const statusEl = document.getElementById('ac-status');
+            let activeIndex = -1;
+            let currentMatches = [];
+
+            function levenshtein(a, b) {{
+                const m = a.length, n = b.length;
+                if (!m) return n;
+                if (!n) return m;
+                const dp = Array.from({{ length: m + 1 }}, (_, i) => i);
+                for (let j = 1; j <= n; j++) {{
+                    let prev = dp[0];
+                    dp[0] = j;
+                    for (let i = 1; i <= m; i++) {{
+                        const tmp = dp[i];
+                        dp[i] = a[i - 1] === b[j - 1]
+                            ? prev
+                            : 1 + Math.min(prev, dp[i], dp[i - 1]);
+                        prev = tmp;
+                    }}
+                }}
+                return dp[m];
+            }}
+
+            function scoreItem(item, q) {{
+                const title = item.title.toLowerCase();
+                const genres = (item.genres || []).join(' ').toLowerCase();
+                if (title === q) return {{ score: 100, kind: 'Exact' }};
+                if (title.startsWith(q)) return {{ score: 92, kind: 'Prefix' }};
+                const words = title.split(/\\s+/);
+                if (words.some((w) => w.startsWith(q))) return {{ score: 85, kind: 'Prefix' }};
+                if (title.includes(q)) return {{ score: 78, kind: 'Match' }};
+                if (genres.includes(q)) return {{ score: 66, kind: 'Genre' }};
+
+                // Fuzzy match against full title and individual words (handles typos like 'Incepton')
+                if (q.length >= 3) {{
+                    let bestRatio = 0;
+                    for (const w of words) {{
+                        const slice = w.slice(0, Math.max(q.length + 1, 3));
+                        const dist = levenshtein(q, slice);
+                        const ratio = 1 - dist / Math.max(q.length, slice.length);
+                        if (ratio > bestRatio) bestRatio = ratio;
+                    }}
+                    const titleSlice = title.slice(0, Math.min(title.length, q.length + 2));
+                    const fullDist = levenshtein(q, titleSlice);
+                    const fullRatio = 1 - fullDist / Math.max(q.length, titleSlice.length);
+                    bestRatio = Math.max(bestRatio, fullRatio);
+                    if (bestRatio >= 0.58) {{
+                        return {{ score: Math.round(bestRatio * 65), kind: 'Fuzzy' }};
+                    }}
+                }}
+                return null;
+            }}
+
+            function openMovie(id) {{
+                try {{
+                    const url = new URL(window.top.location.href);
+                    url.searchParams.set('tab', 'Movies');
+                    url.searchParams.set('movie', String(id));
+                    window.top.location.href = url.toString();
+                }} catch (e) {{
+                    window.open(`?tab=Movies&movie=${{id}}`, '_top');
+                }}
+            }}
+
+            function renderMatches(qRaw) {{
+                const q = qRaw.trim().toLowerCase();
+                clearEl.style.display = q ? 'inline-block' : 'none';
+                activeIndex = -1;
+
+                if (!q) {{
+                    currentMatches = CATALOG.slice(0, 6).map((item) => ({{ item, kind: 'Featured', score: 50 }}));
+                    statusEl.textContent = `Instant predictive search · ${{CATALOG.length}} indexed titles`;
+                    inputEl.setAttribute('aria-expanded', 'false');
+                }} else {{
+                    const scored = [];
+                    for (const item of CATALOG) {{
+                        const res = scoreItem(item, q);
+                        if (res) scored.push({{ item, ...res }});
+                    }}
+                    scored.sort((a, b) => b.score - a.score || (b.item.score || 0) - (a.item.score || 0));
+                    currentMatches = scored.slice(0, 8);
+                    statusEl.textContent = currentMatches.length
+                        ? `${{currentMatches.length}} instant match${{currentMatches.length === 1 ? '' : 'es'}} for "${{qRaw.trim()}}"`
+                        : `No instant match in quick index — press Search below for full TMDB lookup`;
+                    inputEl.setAttribute('aria-expanded', currentMatches.length ? 'true' : 'false');
+                }}
+
+                if (!currentMatches.length) {{
+                    resultsEl.innerHTML = '<div class="ac-empty">No quick-index matches. Use the full TMDB search bar below for rare or older titles.</div>';
+                    return;
+                }}
+
+                const grid = document.createElement('div');
+                grid.className = 'ac-grid';
+                currentMatches.forEach((m, idx) => {{
+                    const item = m.item;
+                    const card = document.createElement('a');
+                    card.className = 'ac-card';
+                    card.href = `?tab=Movies&movie=${{item.id}}`;
+                    card.setAttribute('role', 'option');
+                    card.addEventListener('click', (ev) => {{
+                        ev.preventDefault();
+                        openMovie(item.id);
+                    }});
+                    const thumb = item.poster
+                        ? `<img class="ac-thumb" src="${{item.poster}}" alt="" loading="lazy" />`
+                        : `<div class="ac-thumb-empty">Film</div>`;
+                    const genresTxt = (item.genres || []).slice(0, 2).join(' · ');
+                    card.innerHTML = `
+                        ${{thumb}}
+                        <div class="ac-info">
+                            <div class="ac-title"></div>
+                            <div class="ac-sub">
+                                <span class="ac-badge">${{m.kind}}</span>
+                                <span>${{item.year}}</span>
+                                <span>★ ${{Number(item.score || 0).toFixed(1)}}</span>
+                                ${{genresTxt ? `<span>${{genresTxt}}</span>` : ''}}
+                            </div>
+                        </div>
+                    `;
+                    card.querySelector('.ac-title').textContent = item.title;
+                    grid.appendChild(card);
+                }});
+                resultsEl.innerHTML = '';
+                resultsEl.appendChild(grid);
+            }}
+
+            inputEl.addEventListener('input', (e) => renderMatches(e.target.value));
+            clearEl.addEventListener('click', () => {{
+                inputEl.value = '';
+                renderMatches('');
+                inputEl.focus();
+            }});
+            inputEl.addEventListener('keydown', (e) => {{
+                const cards = resultsEl.querySelectorAll('.ac-card');
+                if (!cards.length) return;
+                if (e.key === 'ArrowDown') {{
+                    e.preventDefault();
+                    activeIndex = (activeIndex + 1) % cards.length;
+                }} else if (e.key === 'ArrowUp') {{
+                    e.preventDefault();
+                    activeIndex = (activeIndex - 1 + cards.length) % cards.length;
+                }} else if (e.key === 'Enter' && activeIndex >= 0 && currentMatches[activeIndex]) {{
+                    e.preventDefault();
+                    openMovie(currentMatches[activeIndex].item.id);
+                    return;
+                }} else if (e.key === 'Escape') {{
+                    inputEl.value = '';
+                    renderMatches('');
+                    return;
+                }} else {{
+                    return;
+                }}
+                cards.forEach((c, i) => c.classList.toggle('ac-active', i === activeIndex));
+                cards[activeIndex]?.scrollIntoView({{ block: 'nearest' }});
+            }});
+
+            renderMatches('');
+        </script>
+    </body>
+    </html>
+    """
+    st.iframe(ac_html, height=height, alt="Instant predictive movie search")
 
 
 

@@ -1,7 +1,7 @@
-# Design System — CineSense
+# Design System — CineVault
 
 ## Creative Direction & Aesthetic Intent
-CineSense draws inspiration from premium film-editorial archives (Criterion Collection, Sight & Sound) and modern analytical dashboards. The aesthetic avoids garish neon glows, generic gradient headings, decorative "card soup", or unstyled Streamlit defaults. Instead, it commits to:
+CineVault draws inspiration from premium film-editorial archives (Criterion Collection, Sight & Sound) and modern analytical dashboards. The aesthetic avoids garish neon glows, generic gradient headings, decorative "card soup", or unstyled Streamlit defaults. Instead, it commits to:
 - Deep obsidian and charcoal cinema surfaces (`#0D1117` canvas, `#161B22` cards).
 - Warm off-white editorial typography with disciplined hierarchy (`Cinzel` display, `Playfair Display`, `Inter` body, `IBM Plex Mono` telemetry).
 - Restrained cinematic amber/gold accents (`#D29922`) for interaction and brand focus.

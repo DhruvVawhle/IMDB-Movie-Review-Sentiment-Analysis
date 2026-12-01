@@ -7,7 +7,7 @@ and 'Word weights' (top positive and negative fitted vocabulary coefficients as 
 import streamlit as st
 from services.evaluation_service import load_top_predictive_features
 from services.preprocessing import get_pipeline_breakdown
-from ui.components import plot_top_features_divergent
+from ui.components import PLOTLY_RESPONSIVE_CONFIG, plot_top_features_divergent
 
 
 def render_pipeline_tab() -> None:
@@ -193,7 +193,7 @@ def render_pipeline_tab() -> None:
         if top_feats:
             n_features = st.slider("Number of top features per polarity", min_value=10, max_value=25, value=15, step=5)
             fig_divergent = plot_top_features_divergent(top_feats, top_n=n_features)
-            st.plotly_chart(fig_divergent, use_container_width=True)
+            st.plotly_chart(fig_divergent, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
         else:
             st.info("Top predictive features data not found.")
 

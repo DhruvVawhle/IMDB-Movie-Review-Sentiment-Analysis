@@ -17,6 +17,7 @@ from services.evaluation_service import (
     load_test_predictions,
 )
 from ui.components import (
+    PLOTLY_RESPONSIVE_CONFIG,
     plot_benchmarks_bar_chart,
     plot_confusion_matrix,
     plot_failure_patterns_bar,
@@ -68,7 +69,7 @@ def render_benchmarks_tab() -> None:
     if formatted_df is not None:
         st.dataframe(
             formatted_df[["Model", "Accuracy (%)", "Precision (%)", "Recall (%)", "F1-Score (%)", "ROC-AUC", "Feature Extraction"]],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -80,7 +81,7 @@ def render_benchmarks_tab() -> None:
             unsafe_allow_html=True,
         )
         fig_bar = plot_benchmarks_bar_chart(comp_df)
-        st.plotly_chart(fig_bar, use_container_width=True)
+        st.plotly_chart(fig_bar, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
 
     # 3. ROC Chart
     st.markdown('<div class="cinesense-section-title" style="margin-top:2rem;">Receiver operating characteristic (ROC)</div>', unsafe_allow_html=True)
@@ -89,7 +90,7 @@ def render_benchmarks_tab() -> None:
         unsafe_allow_html=True,
     )
     fig_roc = plot_roc_curves(summary["models"])
-    st.plotly_chart(fig_roc, use_container_width=True)
+    st.plotly_chart(fig_roc, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
 
     # 4. Confusion matrix with labeled axes and percentages beside short plain-language note
     st.markdown('<div class="cinesense-section-title" style="margin-top:2rem;">Confusion matrix & diagnostics</div>', unsafe_allow_html=True)
@@ -116,7 +117,7 @@ def render_benchmarks_tab() -> None:
         with cm_col:
             if cm_data:
                 fig_cm = plot_confusion_matrix(cm_data, m_info.get("name", selected_model_key))
-                st.plotly_chart(fig_cm, use_container_width=True)
+                st.plotly_chart(fig_cm, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
             else:
                 st.info("Confusion matrix data unavailable for selected model.")
 
@@ -230,7 +231,7 @@ def render_benchmarks_tab() -> None:
         patterns_res["patterns"],
         patterns_res["overall_error_rate"],
     )
-    st.plotly_chart(fig_patterns, use_container_width=True)
+    st.plotly_chart(fig_patterns, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
 
     # b. Filter Row
     st.markdown('<div class="cinesense-section-title" style="font-size:1.15rem; margin-top:2rem;">Misclassified reviews explorer</div>', unsafe_allow_html=True)
@@ -341,60 +342,51 @@ def render_benchmarks_tab() -> None:
     end_idx = min(start_idx + page_size, total_matching)
     page_subset = filtered_df.iloc[start_idx:end_idx]
 
-    # Scrollable container at 400px
-    st.markdown(
-        '<div style="max-height: 400px; overflow-y: auto; padding-right: 6px; border:1px solid var(--line); border-radius:6px; background:var(--surface); padding:1rem; margin-bottom:1.5rem;">',
-        unsafe_allow_html=True,
-    )
+    with st.container(height=420, border=True):
+        for idx, row in page_subset.iterrows():
+            review_id = row["review_id"]
+            full_text = str(row["text"])
+            short_text = full_text[:200] + ("…" if len(full_text) > 200 else "")
+            true_label = "POSITIVE" if row["label"] == 1 else "NEGATIVE"
+            true_badge_class = "badge-pos" if row["label"] == 1 else "badge-neg"
 
-    for idx, row in page_subset.iterrows():
-        review_id = row["review_id"]
-        full_text = str(row["text"])
-        short_text = full_text[:200] + ("…" if len(full_text) > 200 else "")
-        true_label = "POSITIVE" if row["label"] == 1 else "NEGATIVE"
-        true_badge_class = "badge-pos" if row["label"] == 1 else "badge-neg"
+            lr_label = "POS" if row["lr_pred"] == 1 else "NEG"
+            lr_badge = "badge-pos" if row["lr_pred"] == 1 else "badge-neg"
+            lr_conf = row["lr_pos_prob"] if row["lr_pred"] == 1 else (1.0 - row["lr_pos_prob"])
 
-        lr_label = "POS" if row["lr_pred"] == 1 else "NEG"
-        lr_badge = "badge-pos" if row["lr_pred"] == 1 else "badge-neg"
-        lr_conf = row["lr_pos_prob"] if row["lr_pred"] == 1 else (1.0 - row["lr_pos_prob"])
+            nb_label = "POS" if row["nb_pred"] == 1 else "NEG"
+            nb_badge = "badge-pos" if row["nb_pred"] == 1 else "badge-neg"
+            nb_conf = row["nb_pos_prob"] if row["nb_pred"] == 1 else (1.0 - row["nb_pos_prob"])
 
-        nb_label = "POS" if row["nb_pred"] == 1 else "NEG"
-        nb_badge = "badge-pos" if row["nb_pred"] == 1 else "badge-neg"
-        nb_conf = row["nb_pos_prob"] if row["nb_pred"] == 1 else (1.0 - row["nb_pos_prob"])
+            lstm_label = "POS" if row["lstm_pred"] == 1 else "NEG"
+            lstm_badge = "badge-pos" if row["lstm_pred"] == 1 else "badge-neg"
+            lstm_conf = row["lstm_pos_prob"] if row["lstm_pred"] == 1 else (1.0 - row["lstm_pos_prob"])
 
-        lstm_label = "POS" if row["lstm_pred"] == 1 else "NEG"
-        lstm_badge = "badge-pos" if row["lstm_pred"] == 1 else "badge-neg"
-        lstm_conf = row["lstm_pos_prob"] if row["lstm_pred"] == 1 else (1.0 - row["lstm_pos_prob"])
-
-        item_col1, item_col2 = st.columns([3.8, 1.2], gap="medium")
-        with item_col1:
-            st.markdown(
-                f"""
-                <div style="margin-bottom:0.85rem; padding-bottom:0.75rem; border-bottom:1px solid var(--line);">
-                    <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem;">
-                        <span style="font-family:var(--font-mono); font-size:0.75rem; color:var(--muted);">#{review_id}</span>
-                        <span class="{true_badge_class}" style="font-size:0.72rem;">TRUE: {true_label}</span>
-                        <span style="font-family:var(--font-mono); font-size:0.75rem; color:var(--muted); margin-left:0.5rem;">
-                            LR: <span class="{lr_badge}" style="font-size:0.7rem;">{lr_label} ({lr_conf*100:.1f}%)</span>
-                            &nbsp;NB: <span class="{nb_badge}" style="font-size:0.7rem;">{nb_label} ({nb_conf*100:.1f}%)</span>
-                            &nbsp;BiLSTM: <span class="{lstm_badge}" style="font-size:0.7rem;">{lstm_label} ({lstm_conf*100:.1f}%)</span>
-                        </span>
+            item_col1, item_col2 = st.columns([3.8, 1.2], gap="medium", vertical_alignment="center")
+            with item_col1:
+                st.markdown(
+                    f"""
+                    <div style="margin-bottom:0.65rem; padding-bottom:0.65rem; border-bottom:1px solid var(--line);">
+                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.35rem 0.5rem; margin-bottom:0.35rem;">
+                            <span style="font-family:var(--font-mono); font-size:0.75rem; color:var(--muted);">#{review_id}</span>
+                            <span class="{true_badge_class}" style="font-size:0.72rem;">TRUE: {true_label}</span>
+                            <span style="font-family:var(--font-mono); font-size:0.74rem; color:var(--muted); display:inline-flex; flex-wrap:wrap; gap:0.35rem;">
+                                <span>LR: <span class="{lr_badge}" style="font-size:0.7rem;">{lr_label} ({lr_conf*100:.1f}%)</span></span>
+                                <span>NB: <span class="{nb_badge}" style="font-size:0.7rem;">{nb_label} ({nb_conf*100:.1f}%)</span></span>
+                                <span>BiLSTM: <span class="{lstm_badge}" style="font-size:0.7rem;">{lstm_label} ({lstm_conf*100:.1f}%)</span></span>
+                            </span>
+                        </div>
+                        <div style="font-family:var(--font-body); font-size:0.88rem; color:var(--ink); line-height:1.45;">
+                            "{html.escape(short_text)}"
+                        </div>
                     </div>
-                    <div style="font-family:var(--font-body); font-size:0.88rem; color:var(--ink); line-height:1.45;">
-                        "{html.escape(short_text)}"
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        with item_col2:
-            st.markdown("<div style='margin-top:0.35rem;'>", unsafe_allow_html=True)
-            if st.button("Open in Analyzer", key=f"btn_err_open_{review_id}", use_container_width=True):
-                st.session_state["review_text_input"] = full_text
-                st.session_state["has_run_analysis"] = True
-                set_active_tab("Analyzer")
-                st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
-
-    st.markdown('</div>', unsafe_allow_html=True)
+                    """,
+                    unsafe_allow_html=True,
+                )
+            with item_col2:
+                if st.button("Open in Analyzer", key=f"btn_err_open_{review_id}", width="stretch"):
+                    st.session_state["review_text_input"] = full_text
+                    st.session_state["has_run_analysis"] = True
+                    set_active_tab("Analyzer")
+                    st.rerun()
 

@@ -9,7 +9,7 @@ import streamlit as st
 import pandas as pd
 from services.data_service import filter_dataset, load_imdb_dataset
 from services.evaluation_service import load_top_predictive_features
-from ui.components import plot_distinctive_words_bar
+from ui.components import PLOTLY_RESPONSIVE_CONFIG, plot_distinctive_words_bar
 
 
 def render_dataset_tab() -> None:
@@ -89,7 +89,7 @@ def render_dataset_tab() -> None:
     # Dataframe rendering
     st.dataframe(
         display_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "sentiment_badge": st.column_config.TextColumn("Class", width="small"),
@@ -99,24 +99,26 @@ def render_dataset_tab() -> None:
         },
     )
 
-    # 2. Pagination bar: Previous, "Page X of Y", Next, and CSV Download in one row
-    col_prev, col_info, col_next, col_download = st.columns([1.1, 1.6, 1.1, 2.5])
-    with col_prev:
-        if st.button("Previous page", disabled=(current_page <= 1), use_container_width=True):
-            st.session_state["dataset_page"] = max(1, current_page - 1)
-            st.rerun()
-    with col_info:
-        st.markdown(
-            f'<div style="text-align:center; font-family:var(--font-mono); font-size:0.85rem; padding-top:0.4rem; color:var(--muted);">'
-            f'Page {current_page} of {total_pages}'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-    with col_next:
-        if st.button("Next page", disabled=(current_page >= total_pages), use_container_width=True):
-            st.session_state["dataset_page"] = min(total_pages, current_page + 1)
-            st.rerun()
-    with col_download:
+    # 2. Pagination bar: Previous / Page X of Y / Next stay on one row on mobile + Download CSV
+    outer_nav, outer_dl = st.columns([3.4, 2.2], gap="medium", vertical_alignment="center")
+    with outer_nav:
+        col_prev, col_info, col_next = st.columns([1, 1.15, 1], gap="small", vertical_alignment="center", wrap=False)
+        with col_prev:
+            if st.button("Previous", disabled=(current_page <= 1), width="stretch", help="Previous page"):
+                st.session_state["dataset_page"] = max(1, current_page - 1)
+                st.rerun()
+        with col_info:
+            st.markdown(
+                f'<div style="text-align:center; font-family:var(--font-mono); font-size:0.82rem; color:var(--muted); white-space:nowrap;">'
+                f'Page {current_page} / {total_pages}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        with col_next:
+            if st.button("Next", disabled=(current_page >= total_pages), width="stretch", help="Next page"):
+                st.session_state["dataset_page"] = min(total_pages, current_page + 1)
+                st.rerun()
+    with outer_dl:
         export_df = filtered_df.head(5000)[["review", "sentiment", "word_count"]]
         csv_bytes = export_df.to_csv(index=False).encode("utf-8")
         st.download_button(
@@ -124,7 +126,7 @@ def render_dataset_tab() -> None:
             data=csv_bytes,
             file_name="cinesense_filtered_reviews.csv",
             mime="text/csv",
-            use_container_width=True,
+            width="stretch",
         )
 
     # 3. Ranked horizontal bar charts of most distinctive words (replaces word clouds)
@@ -145,7 +147,7 @@ def render_dataset_tab() -> None:
                 unsafe_allow_html=True,
             )
             fig_pos = plot_distinctive_words_bar(top_feats, sentiment="positive", top_n=12)
-            st.plotly_chart(fig_pos, use_container_width=True)
+            st.plotly_chart(fig_pos, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
 
         with c_neg:
             st.markdown(
@@ -155,7 +157,7 @@ def render_dataset_tab() -> None:
                 unsafe_allow_html=True,
             )
             fig_neg = plot_distinctive_words_bar(top_feats, sentiment="negative", top_n=12)
-            st.plotly_chart(fig_neg, use_container_width=True)
+            st.plotly_chart(fig_neg, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
     else:
         st.info("Predictive feature statistics unavailable.")
 

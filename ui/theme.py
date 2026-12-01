@@ -117,14 +117,96 @@ def inject_css() -> None:
         font-variant-numeric: tabular-nums;
     }}
 
-    [data-testid="stAppViewContainer"] {{
-        background-color: var(--bg);
-        color: var(--ink);
+    [data-testid="stApp"],
+    [data-testid="stAppViewContainer"],
+    [data-testid="stMain"],
+    section.main {{
+        background-color: var(--bg) !important;
+        color: var(--ink) !important;
     }}
 
-    .main .block-container {{
-        padding-top: 1.75rem;
-        padding-bottom: 3.5rem;
+    header[data-testid="stHeader"] {{
+        background-color: var(--bg) !important;
+        color: var(--ink) !important;
+    }}
+
+    /* Native Inputs, Textareas, Selectboxes, Expanders & Popovers (theme-aware over config.toml) */
+    [data-testid="stWidgetLabel"],
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stCheckbox"] label,
+    [data-testid="stCheckbox"] p {{
+        color: var(--ink) !important;
+    }}
+
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] p {{
+        color: var(--muted) !important;
+    }}
+
+    [data-baseweb="input"],
+    [data-baseweb="base-input"],
+    [data-baseweb="textarea"],
+    [data-baseweb="select"] > div {{
+        background-color: var(--surface) !important;
+        border-color: var(--line) !important;
+        color: var(--ink) !important;
+    }}
+
+    [data-baseweb="input"] input,
+    [data-baseweb="textarea"] textarea,
+    [data-baseweb="select"] input,
+    [data-baseweb="select"] span {{
+        color: var(--ink) !important;
+        -webkit-text-fill-color: var(--ink) !important;
+    }}
+
+    [data-baseweb="input"] input::placeholder,
+    [data-baseweb="textarea"] textarea::placeholder {{
+        color: var(--muted) !important;
+        -webkit-text-fill-color: var(--muted) !important;
+    }}
+
+    [data-baseweb="popover"],
+    [data-baseweb="menu"],
+    ul[role="listbox"],
+    li[role="option"] {{
+        background-color: var(--surface) !important;
+        color: var(--ink) !important;
+        border-color: var(--line) !important;
+    }}
+
+    li[role="option"]:hover,
+    li[role="option"][aria-selected="true"] {{
+        background-color: var(--surface-2) !important;
+        color: var(--accent) !important;
+    }}
+
+    [data-testid="stExpander"] details {{
+        background-color: var(--surface) !important;
+        border: 1px solid var(--line) !important;
+        border-radius: 6px !important;
+    }}
+
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary p {{
+        color: var(--ink) !important;
+        background-color: transparent !important;
+    }}
+
+    [data-testid="stTabs"] button[role="tab"] {{
+        color: var(--muted) !important;
+    }}
+    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {{
+        color: var(--accent) !important;
+    }}
+
+    .main .block-container,
+    .stMain .block-container,
+    [data-testid="stMainBlockContainer"] {{
+        padding-top: 1.5rem;
+        padding-left: max(1.5rem, env(safe-area-inset-left));
+        padding-right: max(1.5rem, env(safe-area-inset-right));
+        padding-bottom: max(3.5rem, env(safe-area-inset-bottom));
         max-width: 1180px;
         overflow-x: clip;
     }}
@@ -172,7 +254,7 @@ def inject_css() -> None:
     }}
     .cinesense-brand-title {{
         font-family: var(--font-heading) !important;
-        font-size: 2.35rem !important;
+        font-size: clamp(1.65rem, 4vw, 2.35rem) !important;
         font-weight: 700 !important;
         color: var(--ink) !important;
         margin: 0 !important;
@@ -181,17 +263,17 @@ def inject_css() -> None:
     }}
     .cinesense-brand-tagline {{
         font-family: var(--font-body) !important;
-        font-size: 0.95rem !important;
+        font-size: clamp(0.84rem, 1.8vw, 0.95rem) !important;
         color: var(--muted) !important;
-        margin: 0.4rem 0 0 0 !important;
-        line-height: 1.5 !important;
+        margin: 0.35rem 0 0 0 !important;
+        line-height: 1.48 !important;
         max-width: 54ch !important;
     }}
 
     /* Header Controls Container (at least 44px tall, visible focus, vertically centered) */
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) {{
         align-items: center !important;
-        margin-bottom: 1.25rem !important;
+        margin-bottom: 1.15rem !important;
         padding-bottom: 0.75rem !important;
         border-bottom: 1px solid var(--line);
     }}
@@ -199,11 +281,13 @@ def inject_css() -> None:
         align-items: center !important;
         margin: 0 !important;
         padding: 0 !important;
+        gap: 0.5rem !important;
     }}
-    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="column"] {{
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) :is(div[data-testid="stColumn"], div[data-testid="column"]) {{
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
+        min-width: 0 !important;
     }}
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stButton"] {{
         width: 100% !important;
@@ -213,19 +297,19 @@ def inject_css() -> None:
         align-items: center !important;
     }}
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button {{
-        min-height: 42px !important;
-        height: 42px !important;
-        line-height: 40px !important;
-        border-radius: 4px !important;
+        min-height: 44px !important;
+        height: auto !important;
+        line-height: 1.25 !important;
+        border-radius: 6px !important;
         font-family: var(--font-body) !important;
-        font-size: 0.88rem !important;
+        font-size: 0.86rem !important;
         font-weight: 600 !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
         gap: 0.4rem !important;
         margin: 0 !important;
-        padding: 0 0.85rem !important;
+        padding: 0.45rem 0.75rem !important;
         transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease !important;
         white-space: nowrap !important;
         box-sizing: border-box !important;
@@ -234,21 +318,23 @@ def inject_css() -> None:
 
     /* Primary Button in Header ("Analyze a review") */
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[kind="primary"],
-    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[data-testid="baseButton-primary"] {{
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[data-testid="baseButton-primary"],
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[data-testid="stBaseButton-primary"] {{
         background-color: var(--accent) !important;
         color: var(--accent-ink) !important;
         border: 1px solid var(--accent) !important;
         font-weight: 700 !important;
     }}
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[kind="primary"]:hover,
-    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[data-testid="baseButton-primary"]:hover {{
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[data-testid="baseButton-primary"]:hover,
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[data-testid="stBaseButton-primary"]:hover {{
         background-color: var(--accent-hover) !important;
         border-color: var(--accent-hover) !important;
         color: var(--accent-ink) !important;
     }}
 
     /* Ghost Button in Header ("See model results" - 2nd column) */
-    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) button,
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > :is(div[data-testid="stColumn"], div[data-testid="column"]):nth-child(2) button,
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[kind="secondary"]:not(:has([data-testid="stIconMaterial"])),
     .cinesense-ghost-btn button {{
         background-color: transparent !important;
@@ -256,7 +342,7 @@ def inject_css() -> None:
         border: 1px solid var(--line) !important;
         font-weight: 600 !important;
     }}
-    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) button:hover,
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > :is(div[data-testid="stColumn"], div[data-testid="column"]):nth-child(2) button:hover,
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button[kind="secondary"]:not(:has([data-testid="stIconMaterial"])):hover,
     .cinesense-ghost-btn button:hover {{
         background-color: var(--surface-2) !important;
@@ -265,7 +351,7 @@ def inject_css() -> None:
     }}
 
     /* Theme Toggle in Header (3rd column) */
-    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(3) button,
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > :is(div[data-testid="stColumn"], div[data-testid="column"]):nth-child(3) button,
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button:has([data-testid="stIconMaterial"]),
     .cinesense-theme-toggle button {{
         background-color: transparent !important;
@@ -273,7 +359,7 @@ def inject_css() -> None:
         border: 1px solid var(--line) !important;
         font-weight: 500 !important;
     }}
-    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(3) button:hover,
+    div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > :is(div[data-testid="stColumn"], div[data-testid="column"]):nth-child(3) button:hover,
     div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) button:has([data-testid="stIconMaterial"]):hover,
     .cinesense-theme-toggle button:hover {{
         background-color: var(--surface-2) !important;
@@ -281,22 +367,42 @@ def inject_css() -> None:
         border-color: var(--accent-border) !important;
     }}
 
-    /* Header Responsive Layout (< 640px) */
-    @media (max-width: 640px) {{
+    /* Header Responsive Layout (< 900px stacks brand & action bar; <= 640px crisp 2-col + toggle or wrap row) */
+    @media (max-width: 900px) {{
         div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) {{
             flex-direction: column !important;
             align-items: stretch !important;
-            gap: 1rem !important;
+            gap: 0.75rem !important;
+            margin-bottom: 0.85rem !important;
         }}
-        div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) > div[data-testid="column"] {{
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) > :is(div[data-testid="stColumn"], div[data-testid="column"]) {{
             width: 100% !important;
             min-width: 100% !important;
+            flex: 1 1 100% !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] {{
+            flex-direction: row !important;
+            flex-wrap: wrap !important;
+            gap: 0.5rem !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > :is(div[data-testid="stColumn"], div[data-testid="column"]) {{
+            flex: 1 1 calc(50% - 0.25rem) !important;
+            min-width: 130px !important;
+            width: auto !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > :is(div[data-testid="stColumn"], div[data-testid="column"]):nth-child(3) {{
+            flex: 0 1 auto !important;
+            min-width: 96px !important;
+        }}
+    }}
+    @media (max-width: 520px) {{
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-header-brand) div[data-testid="stHorizontalBlock"] > :is(div[data-testid="stColumn"], div[data-testid="column"]):nth-child(3) {{
             flex: 1 1 100% !important;
         }}
     }}
 
     /* =========================================================================
-       Navigation Tab Bar
+       Navigation Tab Bar (Horizontal Sticky Strip across Desktop & Mobile)
        ========================================================================= */
     div[data-testid="stHorizontalBlock"]:has(.cinesense-nav-btn) {{
         position: sticky !important;
@@ -304,18 +410,40 @@ def inject_css() -> None:
         z-index: 999 !important;
         background-color: var(--bg) !important;
         border-bottom: 1px solid var(--line) !important;
-        margin-bottom: 1.75rem !important;
-        padding-top: 0.35rem !important;
+        margin-bottom: 1.5rem !important;
+        padding-top: 0.25rem !important;
         padding-bottom: 0 !important;
-        gap: 0.2rem !important;
+        gap: 0.25rem !important;
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
         align-items: center !important;
         overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        scroll-snap-type: x proximity !important;
         scrollbar-width: none !important;
         -ms-overflow-style: none !important;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25) !important;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22) !important;
     }}
     div[data-testid="stHorizontalBlock"]:has(.cinesense-nav-btn)::-webkit-scrollbar {{
         display: none !important;
+    }}
+
+    @media (max-width: 960px) {{
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-nav-btn) {{
+            margin-bottom: 1rem !important;
+            gap: 0.2rem !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-nav-btn) > :is(div[data-testid="stColumn"], div[data-testid="column"]) {{
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: max-content !important;
+            scroll-snap-align: start;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-nav-btn) > :is(div[data-testid="stColumn"], div[data-testid="column"]):has(.cinesense-nav-divider) {{
+            display: none !important;
+        }}
     }}
 
     .cinesense-nav-btn {{
@@ -343,6 +471,7 @@ def inject_css() -> None:
         gap: 0.45rem !important;
         transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease !important;
         white-space: nowrap !important;
+        -webkit-tap-highlight-color: transparent !important;
     }}
 
     .cinesense-nav-btn button:hover {{
@@ -537,11 +666,13 @@ def inject_css() -> None:
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 0.5rem;
         margin-bottom: 0.6rem;
     }}
     .verdict-title {{
         font-family: var(--font-heading);
-        font-size: 1.85rem;
+        font-size: clamp(1.35rem, 4.5vw, 1.85rem);
         font-weight: 700;
         margin: 0;
         line-height: 1.2;
@@ -551,7 +682,7 @@ def inject_css() -> None:
     .verdict-title.neg {{ color: var(--neg); }}
     .verdict-conf {{
         font-family: var(--font-mono);
-        font-size: 1.2rem;
+        font-size: clamp(1rem, 3.2vw, 1.2rem);
         font-weight: 600;
         color: var(--ink);
     }}
@@ -578,17 +709,53 @@ def inject_css() -> None:
     }}
 
     /* =========================================================================
-       Cinema Movie Poster Cards (2:3 Criterion Aspect Ratio)
+       Cinema Movie Poster Cards (2:3 Criterion Aspect Ratio & Responsive Grid)
        ========================================================================= */
+    .cinesense-poster-grid {{
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 0.9rem;
+        width: 100%;
+        margin-bottom: 0.65rem;
+    }}
+    .cinesense-poster-grid.cols-6 {{
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 0.75rem;
+    }}
+    .cinesense-poster-grid.cols-4 {{
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.9rem;
+    }}
+    @media (max-width: 1024px) {{
+        .cinesense-poster-grid,
+        .cinesense-poster-grid.cols-6 {{
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.75rem;
+        }}
+        .cinesense-poster-grid.cols-4 {{
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }}
+    }}
+    @media (max-width: 640px) {{
+        .cinesense-poster-grid,
+        .cinesense-poster-grid.cols-6,
+        .cinesense-poster-grid.cols-4 {{
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.6rem;
+        }}
+    }}
+
     .cinesense-film-card {{
         background: var(--surface);
         border: 1px solid var(--line);
-        border-radius: 4px;
+        border-radius: 6px;
         overflow: hidden;
         display: flex;
         flex-direction: column;
+        height: 100%;
         transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, box-shadow 0.2s ease;
-        margin-bottom: 0.5rem;
+        margin-bottom: 0;
+        -webkit-tap-highlight-color: transparent;
     }}
     .cinesense-film-card:hover {{
         transform: translateY(-3px);
@@ -620,6 +787,157 @@ def inject_css() -> None:
         height: 40%;
         background: linear-gradient(to top, rgba(13, 17, 23, 0.85) 0%, rgba(13, 17, 23, 0) 100%);
         pointer-events: none;
+    }}
+    .cinesense-poster-link {{
+        display: block;
+        text-decoration: none !important;
+        color: inherit !important;
+        cursor: pointer;
+        border-radius: 4px;
+    }}
+    .cinesense-poster-link:focus-visible {{
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }}
+    .cinesense-poster-hover-overlay {{
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        padding: 0.85rem 0.75rem;
+        background: linear-gradient(
+            to top,
+            rgba(13, 17, 23, 0.96) 0%,
+            rgba(13, 17, 23, 0.72) 48%,
+            rgba(13, 17, 23, 0.08) 100%
+        );
+        opacity: 0;
+        transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+        pointer-events: none;
+    }}
+    .cinesense-poster-link:hover .cinesense-poster-hover-overlay,
+    .cinesense-poster-link:focus-visible .cinesense-poster-hover-overlay,
+    .cinesense-film-card:hover .cinesense-poster-hover-overlay {{
+        opacity: 1;
+    }}
+    .cinesense-hover-title {{
+        font-family: var(--font-heading);
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: #F0F6FC;
+        line-height: 1.22;
+        margin-bottom: 0.2rem;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }}
+    .cinesense-hover-year {{
+        font-family: var(--font-mono);
+        font-size: 0.74rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--accent);
+        letter-spacing: 0.04em;
+    }}
+    @media (hover: none) {{
+        .cinesense-poster-hover-overlay {{
+            display: none !important;
+        }}
+        .cinesense-film-card:hover {{
+            transform: none;
+            box-shadow: none;
+        }}
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+        .cinesense-film-card, .cinesense-poster-img, .cinesense-poster-hover-overlay, .cinesense-ac-row {{
+            transition: none !important;
+        }}
+        .cinesense-film-card:hover, .cinesense-film-card:hover .cinesense-poster-img {{
+            transform: none !important;
+        }}
+        .cinesense-carousel-dot.active {{
+            animation: none !important;
+        }}
+    }}
+    .cinesense-ac-list {{
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        margin: 0.35rem 0 1rem 0;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0.45rem;
+    }}
+    .cinesense-ac-row {{
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.45rem 0.65rem;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        text-decoration: none !important;
+        color: var(--ink) !important;
+        transition: background-color 150ms ease, border-color 150ms ease;
+    }}
+    .cinesense-ac-row:hover {{
+        background: var(--surface-2);
+        border-color: var(--accent);
+    }}
+    .cinesense-ac-row:focus-visible {{
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        background: var(--surface-2);
+    }}
+    .cinesense-ac-thumb {{
+        width: 34px;
+        height: 50px;
+        border-radius: 4px;
+        object-fit: cover;
+        background: var(--surface-2);
+        flex-shrink: 0;
+    }}
+    .cinesense-ac-thumb-empty {{
+        width: 34px;
+        height: 50px;
+        border-radius: 4px;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--font-mono);
+        font-size: 0.62rem;
+        color: var(--muted);
+        flex-shrink: 0;
+    }}
+    .cinesense-ac-main {{
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.12rem;
+    }}
+    .cinesense-ac-title {{
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }}
+    .cinesense-ac-meta {{
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }}
     .cinesense-poster-placeholder {{
         width: 100%;
@@ -659,7 +977,8 @@ def inject_css() -> None:
         gap: 0.25rem;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
     }}
-    .cinesense-watched-tag {{
+    .cinesense-watched-tag,
+    .cinesense-watched-poster-badge {{
         position: absolute;
         top: 8px;
         left: 8px;
@@ -988,9 +1307,9 @@ def inject_css() -> None:
     .cinesense-search-row-left {{
         display: flex;
         align-items: center;
-        gap: 0.75rem;
+        gap: 0.65rem;
         flex-grow: 1;
-        min-width: 180px;
+        min-width: 0;
     }}
     .cinesense-search-thumb {{
         width: 32px;
@@ -1181,6 +1500,7 @@ def inject_css() -> None:
         line-height: 1.65;
         margin-bottom: 0.85rem;
         white-space: pre-wrap;
+        overflow-wrap: anywhere;
     }}
     .letterboxd-spoiler-tag {{
         display: inline-block;
@@ -1198,6 +1518,8 @@ def inject_css() -> None:
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 0.45rem;
         border-top: 1px solid var(--line);
         padding-top: 0.65rem;
         margin-top: 0.65rem;
@@ -1345,7 +1667,7 @@ def inject_css() -> None:
     button[data-testid="stBaseButton-primary"] {{
         background-color: var(--accent) !important;
         background: var(--accent) !important;
-        color: #0D1117 !important;
+        color: var(--accent-ink) !important;
         border: 1px solid var(--accent) !important;
         font-weight: 600 !important;
     }}
@@ -1356,11 +1678,15 @@ def inject_css() -> None:
         background-color: var(--accent-hover) !important;
         background: var(--accent-hover) !important;
         border-color: var(--accent-hover) !important;
-        color: #0D1117 !important;
+        color: var(--accent-ink) !important;
     }}
     div[data-testid="stButton"] > button[kind="primary"] p,
-    button[data-testid="baseButton-primary"] p {{
-        color: #0D1117 !important;
+    div[data-testid="stButton"] > button[kind="primary"] span,
+    button[data-testid="baseButton-primary"] p,
+    button[data-testid="baseButton-primary"] span,
+    button[data-testid="stBaseButton-primary"] p,
+    button[data-testid="stBaseButton-primary"] span {{
+        color: var(--accent-ink) !important;
         font-weight: 600 !important;
     }}
 
@@ -1369,8 +1695,21 @@ def inject_css() -> None:
     div[data-testid="stButtonGroup"],
     div[data-testid="stSegmentedControl"],
     [data-testid*="stButtonGroup"] {{
-        gap: 0.35rem !important;
+        gap: 0.65rem !important;
         background: transparent !important;
+    }}
+
+    div[data-testid="stPills"] > div,
+    div[data-testid="stButtonGroup"] > div,
+    div[data-testid="stSegmentedControl"] > div,
+    [data-testid*="stButtonGroup"] > div,
+    div[data-testid="stButtonGroup"] [role="radiogroup"],
+    div[data-testid="stSegmentedControl"] [role="radiogroup"] {{
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 0.65rem !important;
+        column-gap: 0.65rem !important;
+        row-gap: 0.5rem !important;
     }}
 
     div[data-testid="stPills"] button,
@@ -1430,7 +1769,6 @@ def inject_css() -> None:
 
     div[data-testid="stPills"] button[aria-checked="true"] p,
     div[data-testid="stButtonGroup"] button[aria-checked="true"] p,
-    div[data-testid="stSegmentedControl"] button[aria-checked="true"] p,
     button[data-testid*="pillsActive"] p {{
         color: var(--accent) !important;
         font-weight: 600 !important;
@@ -1445,10 +1783,17 @@ def inject_css() -> None:
         background: var(--surface);
     }}
 
-    /* Streamlit Segmented Control and Radio Overrides */
+    /* Streamlit Segmented Control Active Tab (High-contrast ink on accent) */
     div[data-testid="stSegmentedControl"] button[aria-checked="true"] {{
         background-color: var(--accent) !important;
-        color: #0D1117 !important;
+        background: var(--accent) !important;
+        color: var(--accent-ink) !important;
+        border-color: var(--accent) !important;
+        font-weight: 600 !important;
+    }}
+    div[data-testid="stSegmentedControl"] button[aria-checked="true"] p,
+    div[data-testid="stSegmentedControl"] button[aria-checked="true"] span {{
+        color: var(--accent-ink) !important;
         font-weight: 600 !important;
     }}
 
@@ -1506,17 +1851,154 @@ def inject_css() -> None:
         margin-top: 0.85rem !important;
     }}
 
-    @media (max-width: 960px) and (min-width: 601px) {{
+    .vidora-fallback-shell {{
+        width: 100%;
+        height: 600px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+        background: #000;
+    }}
+    .cinesense-desktop-spacer {{
+        height: 1.5rem;
+    }}
+
+    @media (max-width: 960px) and (min-width: 641px) {{
         .pipeline-strip {{
-            grid-template-columns: repeat(4, 1fr) !important;
+            grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        }}
+        .main .block-container,
+        .stMain .block-container,
+        [data-testid="stMainBlockContainer"] {{
+            padding-left: max(1.15rem, env(safe-area-inset-left)) !important;
+            padding-right: max(1.15rem, env(safe-area-inset-right)) !important;
         }}
     }}
-    @media (max-width: 600px) {{
+
+    @media (max-width: 768px) {{
+        .vidora-fallback-shell {{
+            height: auto !important;
+            aspect-ratio: 16 / 9;
+            min-height: 215px;
+            max-height: 62vh;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-footer-brand) {{
+            flex-direction: column !important;
+            align-items: stretch !important;
+            gap: 1.25rem !important;
+            margin-top: 2.25rem !important;
+            padding-top: 1.5rem !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-footer-brand) div[data-testid="stHorizontalBlock"] {{
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 0.35rem !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-footer-brand) div[data-testid="stHorizontalBlock"] > :is(div[data-testid="stColumn"], div[data-testid="column"]) {{
+            width: 100% !important;
+            min-width: 0 !important;
+        }}
+    }}
+
+    @media (max-width: 640px) {{
+        .main .block-container,
+        .stMain .block-container,
+        [data-testid="stMainBlockContainer"] {{
+            padding-top: 0.85rem !important;
+            padding-left: max(0.85rem, env(safe-area-inset-left)) !important;
+            padding-right: max(0.85rem, env(safe-area-inset-right)) !important;
+            padding-bottom: max(2.25rem, env(safe-area-inset-bottom)) !important;
+        }}
+        .cinesense-desktop-spacer {{
+            display: none !important;
+        }}
+        .cinesense-section-title {{
+            font-size: 1.2rem !important;
+            margin-top: 1.25rem !important;
+        }}
+        .pipeline-strip {{
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        }}
+        .kpi-card {{
+            padding: 0.75rem 0.85rem !important;
+        }}
+        .kpi-value {{
+            font-size: 1.32rem !important;
+        }}
+        /* 2x2 KPI Strip on phones for 4-card overview metrics */
+        div[data-testid="stHorizontalBlock"]:has(.kpi-card) {{
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 0.55rem !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.kpi-card) > :is(div[data-testid="stColumn"], div[data-testid="column"]) {{
+            width: 100% !important;
+            min-width: 0 !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.kpi-card) > :is(div[data-testid="stColumn"], div[data-testid="column"]):nth-child(3):last-child {{
+            grid-column: 1 / -1 !important;
+        }}
+        /* Keep carousel controls compact in a single horizontal toolbar on phones */
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-carousel-counter) {{
+            gap: 0.3rem !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-carousel-counter) > :is(div[data-testid="stColumn"], div[data-testid="column"]) {{
+            min-width: 0 !important;
+        }}
+        div[data-testid="stHorizontalBlock"]:has(.cinesense-carousel-counter) button {{
+            min-height: 38px !important;
+            padding: 0.25rem 0.35rem !important;
+            font-size: 0.76rem !important;
+        }}
+        .cinesense-carousel-counter {{
+            font-size: 0.68rem !important;
+            padding: 0.28rem 0.35rem !important;
+        }}
+        .cinesense-carousel-dots {{
+            justify-content: flex-start !important;
+        }}
+        /* Spotlight Hero poster centered and compact on mobile */
+        .cinesense-detail-poster-wrap {{
+            max-width: 185px !important;
+            margin: 0 auto 0.65rem auto !important;
+        }}
+        /* Letterboxd & card spacing */
+        .cinesense-letterboxd-panel,
+        .cinesense-letterboxd-card,
+        .cinesense-card {{
+            padding: 0.9rem !important;
+        }}
+        .letterboxd-stars-primary {{
+            font-size: 1.15rem !important;
+        }}
+        .letterboxd-score-val {{
+            font-size: 1.35rem !important;
+        }}
+        .cinesense-film-title {{
+            font-size: 0.88rem !important;
+        }}
+        .cinesense-card-content {{
+            padding: 0.6rem 0.6rem 0.5rem 0.6rem !important;
+        }}
+        /* Prevent iOS Safari zoom on input focus */
+        [data-baseweb="input"] input,
+        [data-baseweb="textarea"] textarea,
+        [data-baseweb="select"] input {{
+            font-size: 16px !important;
+        }}
+    }}
+
+    @media (max-width: 360px) {{
         .pipeline-strip {{
             grid-template-columns: 1fr !important;
         }}
-        .kpi-value {{
-            font-size: 1.35rem;
+    }}
+
+    @media (pointer: coarse) {{
+        div[data-testid="stPills"] button,
+        div[data-testid="stSegmentedControl"] button {{
+            min-height: 38px !important;
+            padding: 0.35rem 0.8rem !important;
         }}
     }}
     </style>

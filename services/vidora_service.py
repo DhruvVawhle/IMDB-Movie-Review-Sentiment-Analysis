@@ -4,18 +4,43 @@ Builds validated Vidora embed URLs for Movies (TMDB), TV Shows (TMDB), and Anime
 with full support for customization query parameters.
 """
 
+import re
 from typing import Dict, Optional
 from urllib.parse import urlencode
 
 VIDORA_BASE_URL = "https://vidora.ac"
+_NUMERIC_ID_RE = re.compile(r"^\d+$")
+_HEX_COLOR_RE = re.compile(r"^[0-9a-fA-F]{3,8}$")
+
+
+def _validate_positive_id(value: int | str, field_name: str) -> str:
+    """Ensure TMDB/MAL IDs and season/episode numbers contain digits only (no path traversal or query injection)."""
+    cleaned = str(value).strip()
+    if not cleaned or not _NUMERIC_ID_RE.match(cleaned):
+        raise ValueError(f"{field_name} must be a positive numeric ID.")
+    return cleaned
+
+
+def _validate_http_url(url: Optional[str], field_name: str) -> Optional[str]:
+    """Allow only http:// or https:// URLs to prevent javascript:/data: URI XSS."""
+    if not url or not url.strip():
+        return None
+    cleaned = url.strip()
+    if not (cleaned.startswith("https://") or cleaned.startswith("http://")):
+        raise ValueError(f"{field_name} must be an http:// or https:// URL.")
+    return cleaned
 
 
 def _normalize_hex_color(color: Optional[str]) -> Optional[str]:
-    """Strip leading '#' from hex color codes as required by Vidora."""
+    """Strip leading '#' and validate hex color codes as required by Vidora."""
     if not color:
         return None
     cleaned = color.strip().lstrip("#")
-    return cleaned or None
+    if not cleaned:
+        return None
+    if not _HEX_COLOR_RE.match(cleaned):
+        raise ValueError("Color values must be valid hex codes.")
+    return cleaned
 
 
 def build_vidora_query_params(
@@ -60,12 +85,14 @@ def build_vidora_query_params(
     if start_at is not None and start_at > 0:
         params["startAt"] = str(int(start_at))
 
-    if sub_file and sub_file.strip():
-        params["sub_file"] = sub_file.strip()
+    safe_sub = _validate_http_url(sub_file, "sub_file")
+    if safe_sub:
+        params["sub_file"] = safe_sub
     if sub_label and sub_label.strip():
         params["sub_label"] = sub_label.strip()
-    if fallback_url and fallback_url.strip():
-        params["fallback_url"] = fallback_url.strip()
+    safe_fallback = _validate_http_url(fallback_url, "fallback_url")
+    if safe_fallback:
+        params["fallback_url"] = safe_fallback
 
     if fallback:
         params["fallback"] = "true"
@@ -85,9 +112,7 @@ def build_vidora_movie_url(
     **kwargs,
 ) -> str:
     """Build a Vidora movie embed URL: https://vidora.ac/movie/{tmdbId}."""
-    tid = str(tmdb_id).strip()
-    if not tid:
-        raise ValueError("tmdb_id must not be empty for movie embeds.")
+    tid = _validate_positive_id(tmdb_id, "tmdb_id")
     params = build_vidora_query_params(**kwargs)
     return _append_query(f"{VIDORA_BASE_URL}/movie/{tid}", params)
 
@@ -99,11 +124,9 @@ def build_vidora_tv_url(
     **kwargs,
 ) -> str:
     """Build a Vidora TV show embed URL: https://vidora.ac/tv/{tmdbId}/{season}/{episode}."""
-    tid = str(tmdb_id).strip()
-    s_str = str(season).strip()
-    e_str = str(episode).strip()
-    if not tid or not s_str or not e_str:
-        raise ValueError("tmdb_id, season, and episode must not be empty for TV embeds.")
+    tid = _validate_positive_id(tmdb_id, "tmdb_id")
+    s_str = _validate_positive_id(season, "season")
+    e_str = _validate_positive_id(episode, "episode")
     params = build_vidora_query_params(**kwargs)
     return _append_query(f"{VIDORA_BASE_URL}/tv/{tid}/{s_str}/{e_str}", params)
 
@@ -117,11 +140,9 @@ def build_vidora_anime_url(
     **kwargs,
 ) -> str:
     """Build a Vidora anime embed URL: https://vidora.ac/anime/{MALid}/{number}/{subOrDub}."""
-    mid = str(mal_id).strip()
-    ep = str(episode).strip()
+    mid = _validate_positive_id(mal_id, "mal_id")
+    ep = _validate_positive_id(episode, "episode")
     audio_type = str(sub_or_dub).strip().lower()
-    if not mid or not ep:
-        raise ValueError("mal_id and episode must not be empty for anime embeds.")
     if audio_type not in ("sub", "dub"):
         raise ValueError("sub_or_dub must be 'sub' or 'dub'.")
     params = build_vidora_query_params(fallback=fallback, **kwargs)

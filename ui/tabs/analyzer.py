@@ -5,9 +5,9 @@ Enables choosing any film via TMDB search, film strip with change/clear actions,
 recent films navigation, session review history, and deep explainability (LIME).
 """
 
+import html
 from typing import Any, Dict, List, Optional
 import streamlit as st
-import streamlit.components.v1 as st_components
 
 from services.explainability_service import (
     EXPLANATION_DISCLAIMER,
@@ -34,6 +34,7 @@ from services.review_storage_service import (
     save_review,
 )
 from ui.components import (
+    PLOTLY_RESPONSIVE_CONFIG,
     format_letterboxd_stars,
     plot_lime_feature_bars,
     plot_probability_meter,
@@ -169,20 +170,24 @@ def render_analyzer_tab() -> None:
 
         if selected_movie and not st.session_state.get("show_analyzer_film_search", False):
             # Selected Film Strip Card
-            poster_url = selected_movie.get("poster") or selected_movie.get("poster_url", "")
-            title = selected_movie.get("title", "Untitled")
-            year = selected_movie.get("year") or (selected_movie.get("release_date") or "")[:4] or "N/A"
+            raw_poster = selected_movie.get("poster") or selected_movie.get("poster_url", "")
+            poster_url = raw_poster if str(raw_poster).startswith(("https://", "http://")) else ""
+            title = str(selected_movie.get("title", "Untitled"))
+            year = str(selected_movie.get("year") or (selected_movie.get("release_date") or "")[:4] or "N/A")
             origin_badge = selected_movie.get("origin_badge", selected_movie.get("origin_label"))
-            origin_reason = selected_movie.get("origin_badge_title", selected_movie.get("origin_reason", f"{origin_badge} film" if origin_badge else ""))
+            origin_reason = str(selected_movie.get("origin_badge_title", selected_movie.get("origin_reason", f"{origin_badge} film" if origin_badge else "")))
 
+            safe_title = html.escape(title)
+            safe_title_attr = html.escape(title, quote=True)
+            safe_year = html.escape(year)
             badge_html = (
-                f'<span class="cinesense-spotlight-pill" title="{origin_reason}">{origin_badge}</span>'
+                f'<span class="cinesense-spotlight-pill" title="{html.escape(origin_reason, quote=True)}">{html.escape(str(origin_badge))}</span>'
                 if origin_badge
                 else ""
             )
 
             thumb_html = (
-                f'<img src="{poster_url}" class="cinesense-film-strip-thumb" alt="{title}" loading="lazy" decoding="async" />'
+                f'<img src="{html.escape(poster_url, quote=True)}" class="cinesense-film-strip-thumb" alt="{safe_title_attr}" loading="lazy" decoding="async" />'
                 if poster_url
                 else '<div class="cinesense-film-strip-thumb-placeholder">Film</div>'
             )
@@ -193,8 +198,8 @@ def render_analyzer_tab() -> None:
                     {thumb_html}
                     <div>
                         <div style="display:flex; align-items:baseline; gap:0.45rem; flex-wrap:wrap;">
-                            <span class="cinesense-film-strip-title">{title}</span>
-                            <span class="cinesense-film-strip-year">({year})</span>
+                            <span class="cinesense-film-strip-title">{safe_title}</span>
+                            <span class="cinesense-film-strip-year">({safe_year})</span>
                             {badge_html}
                         </div>
                     </div>
@@ -203,13 +208,13 @@ def render_analyzer_tab() -> None:
             """
             st.markdown(strip_html, unsafe_allow_html=True)
 
-            act_col1, act_col2 = st.columns([1, 1], gap="small", vertical_alignment="center")
+            act_col1, act_col2 = st.columns([1, 1], gap="small", vertical_alignment="center", wrap=False)
             with act_col1:
-                if st.button("Change film", icon=":material/swap_horiz:", key="strip_change_film", use_container_width=True):
+                if st.button("Change film", icon=":material/swap_horiz:", key="strip_change_film", width="stretch"):
                     st.session_state["show_analyzer_film_search"] = True
                     st.rerun()
             with act_col2:
-                if st.button("Clear film", icon=":material/close:", key="strip_clear_film", use_container_width=True):
+                if st.button("Clear film", icon=":material/close:", key="strip_clear_film", width="stretch"):
                     _clear_selected_film()
                     st.rerun()
 
@@ -225,7 +230,7 @@ def render_analyzer_tab() -> None:
                     '</div>',
                     unsafe_allow_html=True,
                 )
-                scol1, scol2 = st.columns([4, 1])
+                scol1, scol2 = st.columns([3.2, 1.3], gap="small", vertical_alignment="center", wrap=False)
                 with scol1:
                     search_query = st.text_input(
                         "Choose a film",
@@ -233,7 +238,7 @@ def render_analyzer_tab() -> None:
                         label_visibility="collapsed",
                     )
                 with scol2:
-                    search_btn = st.form_submit_button("Search", use_container_width=True)
+                    search_btn = st.form_submit_button("Search", width="stretch")
 
             if search_btn or st.session_state.get("analyzer_last_search"):
                 active_q = search_query.strip() if search_btn else st.session_state.get("analyzer_last_search", "")
@@ -262,32 +267,35 @@ def render_analyzer_tab() -> None:
                             m_id = item.get("id")
                             norm = normalize_and_classify_movie(item) if item else {}
 
-                            r_title = norm.get("title") or item.get("title", "Untitled")
-                            r_year = norm.get("release_year") or (item.get("release_date") or "")[:4] or "N/A"
-                            r_poster = norm.get("poster_url") or item.get("poster_path", "")
+                            r_title = str(norm.get("title") or item.get("title", "Untitled"))
+                            r_year = str(norm.get("release_year") or (item.get("release_date") or "")[:4] or "N/A")
+                            r_poster = str(norm.get("poster_url") or item.get("poster_path", ""))
                             if r_poster and not r_poster.startswith("http"):
                                 r_poster = f"https://image.tmdb.org/t/p/w185{r_poster}"
-                            r_badge = norm.get("origin_badge") or norm.get("origin_label") or "Cinema"
-                            r_reason = norm.get("origin_badge_title") or norm.get("origin_reason") or f"{r_badge} film"
+                            r_poster = r_poster if r_poster.startswith(("https://", "http://")) else ""
+                            r_badge = str(norm.get("origin_badge") or norm.get("origin_label") or "Cinema")
+                            r_reason = str(norm.get("origin_badge_title") or norm.get("origin_reason") or f"{r_badge} film")
 
+                            safe_r_title = html.escape(r_title)
+                            safe_r_title_attr = html.escape(r_title, quote=True)
                             row_thumb_html = (
-                                f'<img src="{r_poster}" class="cinesense-search-thumb" alt="{r_title}" />'
+                                f'<img src="{html.escape(r_poster, quote=True)}" class="cinesense-search-thumb" alt="{safe_r_title_attr}" />'
                                 if r_poster
                                 else '<div class="cinesense-search-thumb-placeholder">Film</div>'
                             )
 
-                            r_col_info, r_col_btn = st.columns([4.2, 1.2])
+                            r_col_info, r_col_btn = st.columns([3.4, 1.2], gap="small", vertical_alignment="center", wrap=False)
                             with r_col_info:
                                 render_html(
                                     f"""
                                     <div class="cinesense-search-row">
                                         <div class="cinesense-search-row-left">
                                             {row_thumb_html}
-                                            <div>
-                                                <div class="cinesense-search-row-title">{r_title}</div>
+                                            <div style="min-width:0;">
+                                                <div class="cinesense-search-row-title">{safe_r_title}</div>
                                                 <div class="cinesense-search-row-meta">
-                                                    <span>{r_year}</span>
-                                                    <span class="cinesense-spotlight-pill" style="margin-left:0.35rem;" title="{r_reason}">{r_badge}</span>
+                                                    <span>{html.escape(r_year)}</span>
+                                                    <span class="cinesense-spotlight-pill" style="margin-left:0.35rem;" title="{html.escape(r_reason, quote=True)}">{html.escape(r_badge)}</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -295,7 +303,7 @@ def render_analyzer_tab() -> None:
                                     """
                                 )
                             with r_col_btn:
-                                if st.button("Select", key=f"sel_search_res_{m_id}_{idx}", use_container_width=True):
+                                if st.button("Select", key=f"sel_search_res_{m_id}_{idx}", width="stretch"):
                                     details = fetch_movie_details(m_id, api_key) if m_id else None
                                     full_norm = normalize_and_classify_movie(item, details=details) if details else norm
                                     selected_film_data = {
@@ -326,11 +334,10 @@ def render_analyzer_tab() -> None:
                 '</div>',
                 unsafe_allow_html=True,
             )
-            rec_cols = st.columns(len(recent_films))
-            for r_idx, r_movie in enumerate(recent_films):
-                with rec_cols[r_idx]:
+            with st.container(horizontal=True):
+                for r_idx, r_movie in enumerate(recent_films):
                     r_label = f"{r_movie['title']} ({r_movie['year']})"
-                    if st.button(r_label, key=f"recent_btn_{r_movie.get('id', r_idx)}_{r_idx}", use_container_width=True):
+                    if st.button(r_label, key=f"recent_btn_{r_movie.get('id', r_idx)}_{r_idx}", width="content"):
                         _select_film_for_analyzer(r_movie)
                         st.rerun()
 
@@ -375,10 +382,9 @@ def render_analyzer_tab() -> None:
             '</div>',
             unsafe_allow_html=True,
         )
-        chip_cols = st.columns(len(PRESET_REVIEWS))
-        for idx, (label, text) in enumerate(PRESET_REVIEWS.items()):
-            with chip_cols[idx]:
-                if st.button(label, key=f"chip_{idx}", use_container_width=True):
+        with st.container(horizontal=True):
+            for idx, (label, text) in enumerate(PRESET_REVIEWS.items()):
+                if st.button(label, key=f"chip_{idx}", width="content"):
                     st.session_state["review_text_input"] = text
                     st.session_state["analyzer_textarea"] = text
                     st.session_state["has_run_analysis"] = True
@@ -413,7 +419,7 @@ def render_analyzer_tab() -> None:
         raw_chars = len(review_input)
         st.markdown(
             f"""
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:-0.4rem; margin-bottom:0.75rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.25rem 0.75rem; margin-top:-0.4rem; margin-bottom:0.75rem;">
                 <span style="font-family:var(--font-body); font-size:0.8rem; color:var(--muted);">
                     Predictions run on demand when you press Analyze.
                 </span>
@@ -426,11 +432,11 @@ def render_analyzer_tab() -> None:
         )
 
         # Action Buttons
-        btn_col1, btn_col2 = st.columns([1.5, 1])
+        btn_col1, btn_col2 = st.columns([1.5, 1], gap="small", wrap=False)
         with btn_col1:
-            analyze_btn = st.button("Analyze Review", type="primary", use_container_width=True)
+            analyze_btn = st.button("Analyze Review", type="primary", width="stretch")
         with btn_col2:
-            if st.button("Clear text", use_container_width=True):
+            if st.button("Clear text", width="stretch"):
                 st.session_state["review_text_input"] = ""
                 st.session_state["analyzer_textarea"] = ""
                 st.session_state["has_run_analysis"] = False
@@ -452,7 +458,7 @@ def render_analyzer_tab() -> None:
             }, 150);
             </script>
             """
-            st_components.html(focus_script, height=0, width=0)
+            st.iframe(focus_script, height=1, width=1)
 
     # -------------------------------------------------------------------------
     # Evaluation Logic
@@ -513,13 +519,13 @@ def render_analyzer_tab() -> None:
                 st.markdown(
                     f"""
                     <div class="verdict-box {box_class}" style="padding: 0.85rem; margin-bottom: 0.65rem;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.25rem 0.65rem; margin-bottom:0.25rem;">
                             <span style="font-family:var(--font-heading); font-weight:600; font-size:1rem; color:var(--ink);">
                                 {m_data["name"]}
                             </span>
                             <span class="{badge_class}">{m_data["label"]}</span>
                         </div>
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.25rem 0.65rem;">
                             <span style="font-family:var(--font-mono); font-size:0.85rem; color:var(--muted);">
                                 Confidence: {m_data["confidence"]:.1f}%
                             </span>
@@ -576,7 +582,7 @@ def render_analyzer_tab() -> None:
             unsafe_allow_html=True,
         )
         meter_fig = plot_probability_meter(pos_prob, neg_prob)
-        st.plotly_chart(meter_fig, use_container_width=True)
+        st.plotly_chart(meter_fig, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
 
         # -------------------------------------------------------------
         # Word-level explanations (LIME)
@@ -655,7 +661,7 @@ def render_analyzer_tab() -> None:
                 lime_res.get("features", []),
                 title=f"LIME Word Weights — {valid_models[model_to_explain]}",
             )
-            st.plotly_chart(fig_lime, use_container_width=True)
+            st.plotly_chart(fig_lime, width="stretch", config=PLOTLY_RESPONSIVE_CONFIG)
         else:
             err_text = lime_res.get("error", "LIME attribution error.")
             st.info(f"Word explanation unavailable: {err_text}. Standard prediction results displayed above.")
@@ -719,7 +725,7 @@ def render_analyzer_tab() -> None:
             m_target_year = selected_movie.get("year", "N/A") if selected_movie else ""
             m_target_poster = selected_movie.get("poster", "") if selected_movie else ""
 
-            if st.button("Publish to community feed", type="primary", use_container_width=True, key="analyzer_btn_publish_feed"):
+            if st.button("Publish to community feed", type="primary", width="stretch", key="analyzer_btn_publish_feed"):
                 clean_handle = (
                     f"@{pub_author.lower().replace(' ', '')}"
                     if pub_author and not pub_author.startswith("@")
@@ -825,12 +831,14 @@ def _render_session_history_block(selected_movie: Optional[Dict[str, Any]]) -> N
         with history_tabs[t_idx]:
             for item in reversed(session_history):
                 b_class = "badge-pos" if item.get("is_positive") else "badge-neg"
+                safe_snip = html.escape(str(item.get("snippet", "")), quote=True)
+                safe_verd = html.escape(str(item.get("verdict", "")))
                 st.markdown(
                     f"""
                     <div class="cinesense-history-item">
-                        <span class="cinesense-history-snippet" title="{item['snippet']}">"{item['snippet']}"</span>
+                        <span class="cinesense-history-snippet" title="{safe_snip}">"{safe_snip}"</span>
                         <div class="cinesense-history-meta">
-                            <span class="{b_class}">{item['verdict']}</span>
+                            <span class="{b_class}">{safe_verd}</span>
                             <span style="font-family:var(--font-mono); font-size:0.78rem; color:var(--muted);">{item['confidence']:.1f}%</span>
                         </div>
                     </div>

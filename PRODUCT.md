@@ -1,7 +1,7 @@
-# Product Context — CineSense: Movie Review Intelligence
+# Product Context — CineVault: Stream, Critique & Cinema Intelligence
 
 ## Product Vision & Objective
-CineSense is an interactive, AI-powered movie review sentiment analysis and exploration platform built for college data science evaluations under the RGPL syllabus topic: "Build text/image/video/audio-based Data Science applications — Sentiment Analysis".
+CineVault is an interactive cinema streaming, film discovery, and AI-powered movie review sentiment analysis platform built for college data science evaluations under the RGPL syllabus topic: "Build text/image/video/audio-based Data Science applications — Sentiment Analysis".
 It elevates an academic Jupyter notebook exploration of the 50,000 IMDB Movie Review benchmark dataset into an art-directed, reliable, production-quality analytical web application.
 
 ## Core Problem Statement

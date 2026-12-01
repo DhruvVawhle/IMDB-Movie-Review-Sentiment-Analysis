@@ -10,8 +10,22 @@ import time
 import streamlit as st
 
 from services.review_storage_service import get_recent_reviews, is_movie_watched
-from services.tmdb_service import get_movies_by_category_and_region, get_tmdb_api_key
-from ui.components import render_empty_state, render_html, render_letterboxd_review_card, set_active_tab
+from services.tmdb_service import (
+    get_movies_by_category_and_region,
+    get_similar_movie_suggestions,
+    get_tmdb_api_key,
+    normalize_and_classify_movie,
+    search_tmdb_movies,
+)
+from ui.components import (
+    render_empty_state,
+    render_html,
+    render_letterboxd_review_card,
+    render_movie_poster_card_html,
+    render_responsive_poster_grid,
+    render_tmdb_live_search,
+    set_active_tab,
+)
 
 
 def get_badge_css_class(origin_label: str) -> str:
@@ -25,74 +39,38 @@ def get_badge_css_class(origin_label: str) -> str:
     return mapping.get(origin_label, "cinesense-region-badge-unclassified")
 
 
-def render_movie_card(movie: Dict[str, Any], group_key: str, idx: int) -> None:
-    """Render an art-directed cinema poster card with 2:3 aspect ratio, audience score, and view CTA."""
-    poster_url = movie.get("poster_url", "")
-    score = movie.get("audience_score", 0.0)
+def _build_home_poster_card(movie: Dict[str, Any]) -> str:
+    """Build clickable cinema poster card HTML with TMDB release date and genre metadata."""
+    import html as _html
+
     title = movie.get("title", "Untitled")
-    formatted_date = movie.get("formatted_date", "TBA")
+    formatted_date = str(movie.get("formatted_date", "TBA"))
     genres = movie.get("genres", [])
     genres_str = ", ".join(genres[:2]) if genres else "Film"
     m_watched = is_movie_watched(movie.get("id"), title)
-    watched_badge_html = (
-        '<div class="cinesense-watched-tag">Watched</div>'
-        if m_watched
-        else ""
+    watched_badge_html = '<div class="cinesense-watched-tag">Watched</div>' if m_watched else ""
+    left_meta = f'<span class="cinesense-film-date" style="color:var(--accent); font-weight:600; font-size:0.74rem; white-space:nowrap;">{_html.escape(formatted_date)}</span>'
+    right_meta = f'<span class="cinesense-genre-tag" title="{_html.escape(genres_str, quote=True)}">{_html.escape(genres_str)}</span>'
+    return render_movie_poster_card_html(
+        movie,
+        meta_left_html=left_meta,
+        meta_right_html=right_meta,
+        badge_html=watched_badge_html,
     )
 
-    # Poster Frame with Overlaid Score Pill and Watched Badge
-    img_element = (
-        f'<img src="{poster_url}" class="cinesense-poster-img" alt="{title}" loading="lazy" />'
-        if poster_url
-        else '<div class="cinesense-poster-placeholder"><span>Film Archive</span><span>No poster available</span></div>'
-    )
 
-    card_html = f"""
-    <div class="cinesense-film-card">
-        <div class="cinesense-poster-frame">
-            {img_element}
-            {watched_badge_html}
-            <div class="cinesense-poster-gradient"></div>
-            <div class="cinesense-poster-badge-wrap">
-                <span class="cinesense-score-pill"><span style="color:var(--accent);">★</span> {score:.1f}</span>
-            </div>
-        </div>
-        <div class="cinesense-card-content">
-            <div class="cinesense-film-title" title="{title}">{title}</div>
-            <div class="cinesense-film-meta" style="display:flex; justify-content:space-between; align-items:center;">
-                <span class="cinesense-film-date" style="color:var(--accent); font-weight:600; font-size:0.75rem;">{formatted_date}</span>
-                <span class="cinesense-genre-tag" title="{genres_str}">{genres_str}</span>
-            </div>
-        </div>
-    </div>
-    """
-    render_html(card_html)
-
-    # 44px Accessible CTA Button
-    btn_key = f"home_card_{group_key}_{movie.get('id', idx)}_{idx}"
-    if st.button("View film details", key=btn_key, use_container_width=True):
-        st.session_state["selected_movie_data"] = movie
-        st.session_state["selected_movie_id"] = movie.get("id")
-        st.session_state["selected_movie_title"] = movie.get("title", "")
-        set_active_tab("Movies")
-        st.rerun()
+def render_movie_card(movie: Dict[str, Any], group_key: str, idx: int) -> None:
+    """Render an art-directed, clickable cinema poster card with hover title/year overlay."""
+    render_html(_build_home_poster_card(movie))
 
 
 def render_movie_grid(movies: List[Dict[str, Any]], group_key: str, empty_title: str, empty_desc: str) -> None:
-    """Render a responsive multi-column poster grid with empty state support."""
+    """Render a responsive multi-column poster grid (5 desktop / 3 tablet / 2 mobile) with empty state support."""
     if not movies:
         render_empty_state(empty_title, empty_desc)
         return
 
-    n_cols = 5
-    rows = [movies[i : i + n_cols] for i in range(0, len(movies), n_cols)]
-    for r_idx, row in enumerate(rows):
-        cols = st.columns(n_cols)
-        for c_idx, movie in enumerate(row):
-            global_idx = r_idx * n_cols + c_idx
-            with cols[c_idx]:
-                render_movie_card(movie, group_key, global_idx)
-                st.write("")
+    render_responsive_poster_grid(movies, cols=5, card_builder=_build_home_poster_card)
 
 
 
@@ -155,12 +133,12 @@ def render_theatrical_carousel(now_playing_movies: List[Dict[str, Any]]) -> None
         )
     with now_act_col:
         c_auto_col, c_badge_col, c_prev_col, c_next_col, c_sync_col = st.columns(
-            [1.2, 1.25, 0.75, 0.75, 0.75], gap="small", vertical_alignment="center"
+            [1.2, 1.25, 0.75, 0.75, 0.75], gap="small", vertical_alignment="center", wrap=False
         )
         with c_auto_col:
             auto_label = "⏸ Auto" if is_auto else "▶ Auto"
             auto_help = "Auto-play is active (rotates every 7s). Click to pause." if is_auto else "Auto-play is paused. Click to play."
-            if st.button(auto_label, key="btn_auto_home_now", use_container_width=True, help=auto_help):
+            if st.button(auto_label, key="btn_auto_home_now", width="stretch", help=auto_help):
                 st.session_state["home_now_auto"] = not is_auto
                 st.session_state["_now_frag_ts"] = time.time()
                 st.rerun()
@@ -170,19 +148,19 @@ def render_theatrical_carousel(now_playing_movies: List[Dict[str, Any]]) -> None
                 unsafe_allow_html=True,
             )
         with c_prev_col:
-            if st.button("◀", key="btn_prev_home_now", use_container_width=True, help="Previous 5 films"):
+            if st.button("◀", key="btn_prev_home_now", width="stretch", help="Previous 5 films"):
                 if total_now > 0:
                     st.session_state["home_now_offset"] = (offset_now - PAGE_SIZE) % total_now
                     st.session_state["_now_frag_ts"] = time.time()
                     st.rerun()
         with c_next_col:
-            if st.button("▶", key="btn_next_home_now", use_container_width=True, help="Next 5 films"):
+            if st.button("▶", key="btn_next_home_now", width="stretch", help="Next 5 films"):
                 if total_now > 0:
                     st.session_state["home_now_offset"] = (offset_now + PAGE_SIZE) % total_now
                     st.session_state["_now_frag_ts"] = time.time()
                     st.rerun()
         with c_sync_col:
-            if st.button("⟳", key="btn_refresh_home_now", use_container_width=True, help="Sync live TMDB releases"):
+            if st.button("⟳", key="btn_refresh_home_now", width="stretch", help="Sync live TMDB releases"):
                 st.cache_data.clear()
                 st.rerun()
 
@@ -274,14 +252,14 @@ def render_upcoming_carousel(upcoming_movies: List[Dict[str, Any]]) -> None:
             unsafe_allow_html=True,
         )
     with up_act_col:
-        st.markdown('<div style="height:1.5rem;"></div>', unsafe_allow_html=True)
+        st.markdown('<div class="cinesense-desktop-spacer"></div>', unsafe_allow_html=True)
         up_auto_col, up_badge_col, up_prev_col, up_next_col, up_sync_col = st.columns(
-            [1.2, 1.25, 0.75, 0.75, 0.75], gap="small", vertical_alignment="center"
+            [1.2, 1.25, 0.75, 0.75, 0.75], gap="small", vertical_alignment="center", wrap=False
         )
         with up_auto_col:
             auto_label = "⏸ Auto" if is_auto else "▶ Auto"
             auto_help = "Auto-play is active (rotates every 7s). Click to pause." if is_auto else "Auto-play is paused. Click to play."
-            if st.button(auto_label, key="btn_auto_home_upcoming", use_container_width=True, help=auto_help):
+            if st.button(auto_label, key="btn_auto_home_upcoming", width="stretch", help=auto_help):
                 st.session_state["home_upcoming_auto"] = not is_auto
                 st.session_state["_up_frag_ts"] = time.time()
                 st.rerun()
@@ -291,19 +269,19 @@ def render_upcoming_carousel(upcoming_movies: List[Dict[str, Any]]) -> None:
                 unsafe_allow_html=True,
             )
         with up_prev_col:
-            if st.button("◀", key="btn_prev_home_upcoming", use_container_width=True, help="Previous 5 upcoming releases"):
+            if st.button("◀", key="btn_prev_home_upcoming", width="stretch", help="Previous 5 upcoming releases"):
                 if total_up > 0:
                     st.session_state["home_upcoming_offset"] = (offset_up - PAGE_SIZE) % total_up
                     st.session_state["_up_frag_ts"] = time.time()
                     st.rerun()
         with up_next_col:
-            if st.button("▶", key="btn_next_home_upcoming", use_container_width=True, help="Next 5 upcoming releases"):
+            if st.button("▶", key="btn_next_home_upcoming", width="stretch", help="Next 5 upcoming releases"):
                 if total_up > 0:
                     st.session_state["home_upcoming_offset"] = (offset_up + PAGE_SIZE) % total_up
                     st.session_state["_up_frag_ts"] = time.time()
                     st.rerun()
         with up_sync_col:
-            if st.button("⟳", key="btn_refresh_home_upcoming", use_container_width=True, help="Sync live TMDB releases"):
+            if st.button("⟳", key="btn_refresh_home_upcoming", width="stretch", help="Sync live TMDB releases"):
                 st.cache_data.clear()
                 st.rerun()
 
@@ -386,17 +364,21 @@ def render_home_tab() -> None:
     # Editorial Intro Banner
     st.markdown(
         """
-        <div style="margin-bottom: 1.25rem;">
+        <div style="margin-bottom: 1rem;">
             <p class="cinesense-takeaway" style="font-size:1.05rem; color:var(--ink); margin-bottom: 0.35rem;">
                 Live theatrical releases and upcoming premieres.
             </p>
             <p style="font-family:var(--font-body); font-size:0.85rem; color:var(--muted); margin:0;">
-                Select any title to view details and launch the sentiment analyzer directly for that film.
+                Search any film below or select a title to inspect details, watch in the screening room, or launch the sentiment analyzer.
             </p>
         </div>
         """,
         unsafe_allow_html=True,
     )
+
+    # Live TMDB Database Search-as-You-Type Autocomplete (Single Unified Search Bar)
+    if api_key:
+        render_tmdb_live_search(api_key, key_prefix="home", on_select_target="movies")
 
     # Section 1: In theatres now (Auto-advancing carousel fragment)
     render_theatrical_carousel(now_playing_movies)
@@ -409,7 +391,7 @@ def render_home_tab() -> None:
     if all_reviews:
         st.markdown(
             f"""
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2.5rem; margin-bottom:0.85rem; border-bottom:1px solid var(--line); padding-bottom:0.4rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-top:2.25rem; margin-bottom:0.85rem; border-bottom:1px solid var(--line); padding-bottom:0.4rem;">
                 <div style="display:flex; align-items:center; gap:0.4rem;">
                     <span class="cinesense-section-title" style="margin:0;">Recent Letterboxd Reviews</span>
                 </div>
@@ -432,7 +414,7 @@ def render_home_tab() -> None:
                 key="home_rev_era_pills",
             )
         with action_col:
-            if st.button("More reviews", icon=":material/autorenew:", key="btn_cycle_home_reviews", use_container_width=True):
+            if st.button("More reviews", icon=":material/autorenew:", key="btn_cycle_home_reviews", width="stretch"):
                 st.session_state["home_reviews_offset"] = st.session_state.get("home_reviews_offset", 0) + 4
                 st.rerun()
 

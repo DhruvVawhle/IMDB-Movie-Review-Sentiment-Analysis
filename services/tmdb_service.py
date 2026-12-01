@@ -7,6 +7,7 @@ never inferred from the theatrical region list.
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
+import difflib
 import os
 from typing import Any, Dict, List, Optional
 import requests
@@ -176,17 +177,13 @@ def fetch_indian_upcoming_discover(api_key: str) -> List[Dict[str, Any]]:
     return []
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def search_tmdb_movies(query: str, api_key: str) -> List[Dict[str, Any]]:
-    """
-    Search TMDB movies (/search/movie).
-    Cached for 1 hour with a strict 5-second timeout.
-    """
+def _search_tmdb_endpoint(endpoint: str, query: str, api_key: str) -> List[Dict[str, Any]]:
+    """Query a TMDB /search/{endpoint} path with a strict 5-second timeout."""
     if not api_key or not query.strip():
         return []
 
     session = get_tmdb_session()
-    url = "https://api.themoviedb.org/3/search/movie"
+    url = f"https://api.themoviedb.org/3/search/{endpoint}"
     params = {
         "api_key": api_key,
         "query": query.strip(),
@@ -201,6 +198,194 @@ def search_tmdb_movies(query: str, api_key: str) -> List[Dict[str, Any]]:
     except Exception:
         pass
     return []
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def search_tmdb_movies(query: str, api_key: str) -> List[Dict[str, Any]]:
+    """
+    Search TMDB movies (/search/movie).
+    Cached for 1 hour with a strict 5-second timeout.
+    """
+    return _search_tmdb_endpoint("movie", query, api_key)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def search_tmdb_tv(query: str, api_key: str) -> List[Dict[str, Any]]:
+    """
+    Search TMDB TV shows (/search/tv).
+    Cached for 1 hour with a strict 5-second timeout.
+    """
+    return _search_tmdb_endpoint("tv", query, api_key)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_similar_tmdb_movies(movie_id: int, api_key: str) -> List[Dict[str, Any]]:
+    """
+    Fetch similar & recommended films from TMDB (/movie/{id}/recommendations).
+    Cached for 1 hour with a strict 5-second timeout.
+    """
+    if not api_key or not movie_id:
+        return []
+
+    session = get_tmdb_session()
+    url = f"https://api.themoviedb.org/3/movie/{movie_id}/recommendations"
+    params = {"api_key": api_key, "language": "en-US", "page": 1}
+    try:
+        resp = session.get(url, params=params, timeout=5.0)
+        if resp.status_code == 200:
+            results = resp.json().get("results", [])
+            if results:
+                return results
+    except Exception:
+        pass
+
+    # Fallback to /similar if /recommendations is empty
+    try:
+        sim_url = f"https://api.themoviedb.org/3/movie/{movie_id}/similar"
+        resp = session.get(sim_url, params=params, timeout=5.0)
+        if resp.status_code == 200:
+            return resp.json().get("results", [])
+    except Exception:
+        pass
+    return []
+
+
+def get_similar_movie_suggestions(
+    query: str,
+    api_key: Optional[str],
+    known_movies: Optional[List[Dict[str, Any]]] = None,
+    limit: int = 6,
+) -> List[Dict[str, Any]]:
+    """
+    Automatically suggest similar movie names for a search query:
+    1. Fuzzy-matches against locally loaded TMDB titles (catches typos like 'Incepton').
+    2. Queries TMDB search with progressive prefix/token fallbacks when exact results are sparse.
+    3. Appends recommendations from the top TMDB match when available.
+    Returns deduplicated normalized-friendly dicts with at least 'id', 'title', 'release_year'.
+    """
+    q = (query or "").strip()
+    if len(q) < 2:
+        return []
+
+    suggestions: List[Dict[str, Any]] = []
+    seen_ids = set()
+    seen_titles = set()
+
+    def _add_candidate(item: Dict[str, Any]) -> None:
+        title = (item.get("title") or item.get("name") or "").strip()
+        if not title:
+            return
+        mid = item.get("id")
+        norm_title = title.lower()
+        if (mid and mid in seen_ids) or norm_title in seen_titles:
+            return
+        if mid:
+            seen_ids.add(mid)
+        seen_titles.add(norm_title)
+        r_date = item.get("release_date") or item.get("first_air_date") or ""
+        year = item.get("release_year") or (r_date[:4] if r_date else "N/A")
+        suggestions.append({
+            "id": mid,
+            "title": title,
+            "release_year": year,
+        })
+
+    # 1. Local fuzzy & substring matching against known movies (works even with typos)
+    if known_movies:
+        title_map: Dict[str, Dict[str, Any]] = {}
+        for m in known_movies:
+            t = (m.get("title") or "").strip()
+            if t:
+                title_map[t] = m
+        q_lower = q.lower()
+        for t, m in title_map.items():
+            if q_lower in t.lower():
+                _add_candidate(m)
+        close_titles = difflib.get_close_matches(q, list(title_map.keys()), n=limit, cutoff=0.45)
+        for ct in close_titles:
+            _add_candidate(title_map[ct])
+
+    # 2. TMDB live search + typo-tolerant prefix/token fallback
+    if api_key:
+        direct_hits = search_tmdb_movies(q, api_key)
+        for item in direct_hits[:limit]:
+            _add_candidate(item)
+
+        # If direct search returned < 3 hits, try progressive prefix / longest word fallback
+        if len(direct_hits) < 3:
+            fallback_queries: List[str] = []
+            if len(q) >= 4:
+                fallback_queries.append(q[:-1])
+                fallback_queries.append(q[: max(3, len(q) // 2 + 1)])
+            tokens = [tok for tok in q.split() if len(tok) >= 3]
+            if len(tokens) > 1:
+                fallback_queries.append(max(tokens, key=len))
+            for fq in fallback_queries:
+                if len(suggestions) >= limit:
+                    break
+                for item in search_tmdb_movies(fq, api_key)[:limit]:
+                    _add_candidate(item)
+
+        # 3. Also pull TMDB similar/recommended films from the top hit
+        if direct_hits and direct_hits[0].get("id") and len(suggestions) < limit:
+            for rec in fetch_similar_tmdb_movies(direct_hits[0]["id"], api_key)[:limit]:
+                _add_candidate(rec)
+
+    return suggestions[:limit]
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_autocomplete_catalog(api_key: Optional[str]) -> List[Dict[str, Any]]:
+    """
+    Build a deduplicated catalog of ~100+ popular, top-rated, now-playing, and upcoming
+    TMDB titles for zero-latency keystroke autocomplete and fuzzy search.
+    Never exposes the API key; returns safe display metadata only.
+    """
+    if not api_key:
+        return []
+
+    raw_items: List[Dict[str, Any]] = []
+    endpoints = [
+        ("now_playing", 1),
+        ("upcoming", 1),
+        ("popular", 1),
+        ("popular", 2),
+        ("top_rated", 1),
+        ("top_rated", 2),
+    ]
+    session = get_tmdb_session()
+    for ep, page in endpoints:
+        try:
+            resp = session.get(
+                f"https://api.themoviedb.org/3/movie/{ep}",
+                params={"api_key": api_key, "language": "en-US", "page": page},
+                timeout=5.0,
+            )
+            if resp.status_code == 200:
+                raw_items.extend(resp.json().get("results", []))
+        except Exception:
+            continue
+
+    catalog: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for item in raw_items:
+        mid = item.get("id")
+        title = (item.get("title") or "").strip()
+        if not mid or not title or mid in seen_ids:
+            continue
+        seen_ids.add(mid)
+        poster_path = item.get("poster_path")
+        r_date = item.get("release_date") or ""
+        genre_names = [TMDB_GENRES[gid] for gid in item.get("genre_ids", []) if gid in TMDB_GENRES][:3]
+        catalog.append({
+            "id": mid,
+            "title": title,
+            "year": r_date[:4] if r_date else "N/A",
+            "poster": f"https://image.tmdb.org/t/p/w185{poster_path}" if poster_path else "",
+            "genres": genre_names,
+            "score": round(float(item.get("vote_average", 0.0) or 0.0), 1),
+        })
+    return catalog
 
 
 def normalize_and_classify_movie(

@@ -1,4 +1,4 @@
-# CineSense — Movie Review Intelligence
+# CineVault — Stream, Critique & Cinema Intelligence
 
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://cinesense-review.streamlit.app/)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
@@ -10,7 +10,7 @@
 
 ## 1. What the App Does
 
-**CineSense** is an art-directed cinema intelligence dashboard and sentiment classification workbench. It merges production NLP architectures with a Letterboxd-style film discovery and community review ecosystem:
+**CineVault** is an art-directed cinema streaming and review intelligence platform. It merges live streaming (VidSrc & Vidora), TMDB Search-as-You-Type discovery, Letterboxd-style diary tracking, Groq-powered contextual NLP, and multi-model sentiment classification:
 
 - **Multi-Model Sentiment Analysis:** Real-time inference across three distinct machine learning architectures:
   - **Logistic Regression** (TF-IDF 1–2 ngrams, 20K vocabulary) — *Production baseline (89.78% accuracy, 0.9634 ROC-AUC)*
@@ -19,7 +19,10 @@
 - **Explainable AI via LIME:** Real-time token attribution highlights influential words directly in review text (green with solid underline for positive; red with dotted underline for negative; tooltip showing exact delta contribution).
 - **Letterboxd Community Reviews & Era Filters:** Persistent community review stream calibrated by AI sentiment detection. Interactive era filters allow toggling between **All cinema**, **Latest releases (2020s)** (*Dune: Part Two*, *Oppenheimer*, *Past Lives*), and **Golden classics (Pre-2000)** (*The Godfather*, *12 Angry Men*, *Pulp Fiction*, *Taxi Driver*), with dynamic click-to-cycle pagination.
 - **Personal Watched Diary:** Letterboxd-style film tracking: log watches, assign 0.5–5.0 star ratings, like films, and track multiple viewing counts persistently stored in JSON.
-- **Theatrical Discovery & 9-Movie Grid:** TMDB-powered cinema browser featuring a clean 3×3 grid (9 films per batch) with instant offset rotation, sticky synopsis panel, and curated 5-film marquee rows on the Home tab for current and upcoming theatrical premieres.
+- **Streaming Player (VidSrc & Vidora):** Embedded playback for Movies, TV Shows (with series picker or season/episode), and Anime, featuring English subtitles by default (`ds_lang=en` / `sub_label=English`), automatic fallback to **Vidora** when a title is unavailable on VidSrc, and a one-click **No-Popup (Vidora)** mode.
+- **Responsive Mobile & Desktop UI:** Adaptive 5-column desktop / 3-column tablet / 2-column mobile poster grids, single-row sticky mobile navigation, 16:9 mobile stream player sizing, and browser-persisted **Light/Dark** theme (`localStorage['cinevaultTheme']`).
+- **Content-Based Recommendations ("More Like This"):** Item-to-item TF-IDF similarity shelf matching shared genres, plot overview, and themes below the active film/player.
+- **Theatrical Discovery & Search-as-You-Type:** Live TMDB autocomplete search and curated 5-film marquee carousels on the Home tab for current and upcoming theatrical premieres.
 - **Sample Review Presets:** One-click preloaded reviews (*Rave Review*, *Critical Pan*, *Nuanced Mixed*, *Short Remark*) that automatically populate the input area and execute inference.
 - **Corpus Explorer & Lexical Pipeline Audit:** Searchable 50,000-review dataset viewer and 4-stage preprocessing breakdown (cleaning, normalization, tokenization, lemmatization).
 
@@ -29,7 +32,7 @@
 
 ```
 +---------------------------------------------------------------------------------------+
-|  CineSense                                                [Analyze] [Model Results]  |
+|  CineVault                                         [Analyze a review] [See model results] [Light/Dark] |
 |  Paste a movie review and see whether three models read it as positive or negative.   |
 +---------------------------------------------------------------------------------------+
 |  Home | Movies | Analyzer | Project | Dataset | Benchmarks | NLP pipeline             |
@@ -93,7 +96,7 @@
    streamlit run app.py
    ```
 
-7. **Run Unit & Integration Tests (49 passing tests):**
+7. **Run Unit & Integration Tests (69 passing tests):**
    ```bash
    pytest tests/ -v
    ```
